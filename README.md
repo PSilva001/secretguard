@@ -25,8 +25,14 @@ rights and all entities active. Changes apply to the entire instance.
 - Políticas controls the six rules for live writes and the attachment limit (512 KiB, 1 MiB or 2 MiB). At least one rule must remain active. Disabled rules can leave secrets in cleartext. Coverage compares uploadable extensions to the plugin list, without inspecting files.
 - The daily counter records successful scans, including clean ones, once per hook with eligible input. It starts at installation without backfill. The daily table uses the UTC day since Unix epoch as its primary key. Skips and errors are excluded.
 - Retention defaults to off. The hourly GLPI automatic action SecretguardRetention needs a working scheduler. It permanently removes only plugin events and daily counters older than the selected number of UTC calendar days including today, up to 20 batches of 500 per table per run. Back up these tables before enabling it. The 90-day view may be partial with shorter retention.
-- Histórico exports all matching rows across pages as UTF-8 semicolon CSV using fixed identifiers and UTC timestamps. Only administrators with the same dashboard permissions can export. Protect downloaded metadata.
+- Histórico exports all matching rows across pages as UTF-8 semicolon CSV using fixed identifiers and UTC timestamps. Export requires global administration or a separate export grant. Protect downloaded metadata.
 - Live policies and retention do not affect the historical CLI scanner.
+
+## Access and entity isolation
+
+Run the installation hook again when upgrading from phase 2. Under Políticas, global administrators with profile update rights can grant central profiles read access or read plus CSV. Native GLPI profile rights are plugin_secretguard_view and plugin_secretguard_export (READ). No delegation by default. Configuration update with all entities active retains global access including policies, CSV and unassigned events. Switching to a subset requires a delegated grant. Refresh the session after changing permissions.
+
+Delegated dashboards, counts, history and CSV include only active entities in the current profile. A grant covers aggregate security metadata for those entities regardless of individual ticket visibility. Scope records the target at pre-write time, not final ownership. Tickets and documents use their stored entity on updates and the submitted entity on creation. Child records use the stored parent entity. Ambiguous changes, missing entities, refused mail, settings and old records remain global only. No backfill or reassignment on later moves. Daily entity counts start with phase 3. Policies remain global. Historical CLI access is controlled by the operating system.
 
 ## Historical audit (CLI only)
 

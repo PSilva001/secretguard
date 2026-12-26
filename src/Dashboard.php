@@ -19,6 +19,7 @@ final class Dashboard
         'TOO_LARGE' => 'Acima do limite',
         'AUDIT_STARTED' => 'Auditoria temporária ativada',
         'PROTECT_STARTED' => 'Proteção reativada manualmente',
+        'RIGHTS_SAVED' => 'Acessos por perfil guardados',
         'POLICY_SAVED' => 'Políticas guardadas',
         'SCAN_ERROR' => 'Falha de análise',
     ];

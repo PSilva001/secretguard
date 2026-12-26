@@ -64,7 +64,8 @@ function plugin_secretguard_check_config(): bool
 
 function plugin_secretguard_menu(array $menu): array
 {
-    if (!Session::haveRight('config', UPDATE) || !Session::canViewAllEntities()) {
+    $access = GlpiPlugin\Secretguard\Access::current();
+    if (!$access) {
         return $menu;
     }
     $path = '/plugins/secretguard/front/dashboard.php';
@@ -78,5 +79,8 @@ function plugin_secretguard_menu(array $menu): array
             'history' => ['title' => 'Histórico', 'page' => $path . '?view=history', 'icon' => 'ti ti-history'],
         ],
     ];
+    if (!$access->admin) {
+        unset($menu['secretguard']['content']['policy']);
+    }
     return $menu;
 }

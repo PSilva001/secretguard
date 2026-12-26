@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use GlpiPlugin\Secretguard\Access;
 use Glpi\DBAL\QueryExpression;
 use GlpiPlugin\Secretguard\Events;
 use GlpiPlugin\Secretguard\HistoryCsv;
@@ -12,8 +13,11 @@ if (!defined('GLPI_ROOT')) {
     exit;
 }
 global $DB, $CFG_GLPI;
-Session::checkRight('config', UPDATE);
-if (!Plugin::isPluginActive('secretguard') || !Session::canViewAllEntities()) {
+Session::checkLoginUser();
+$access = Plugin::isPluginActive('secretguard') ? Access::current() : null;
+if (!$access
+    || (!$access->admin && ($_SERVER['REQUEST_METHOD'] === 'POST' || ($_GET['view'] ?? '') === 'policy'))
+    || (!$access->export && isset($_GET['export']))) {
     Html::displayRightError();
     exit;
 }
@@ -21,6 +25,19 @@ if (!Plugin::isPluginActive('secretguard') || !Session::canViewAllEntities()) {
 $url = $CFG_GLPI['root_doc'] . '/plugins/secretguard/front/dashboard.php';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // GLPI 11 CheckCsrfListener validates the form token before dispatch.
+    if (($_POST['mode'] ?? '') === 'permissions') {
+        if (!$access->profiles()) {
+            Html::displayRightError();
+            exit;
+        }
+        if ($access->save($_POST)) {
+            Events::record('SecretGuard', 'settings', ['RIGHTS_SAVED' => 0]);
+        } else {
+            Session::addMessageAfterRedirect('Não foi possível guardar os acessos.', false, ERROR);
+        }
+        Html::redirect($url . '?view=policy');
+        exit;
+    }
     $changes = Policy::changes($_POST, time());
     if ($changes === null) {
         Session::addMessageAfterRedirect('Confirme o risco, o período e pelo menos uma regra nas políticas.', false, ERROR);
@@ -51,7 +68,7 @@ if (($_GET['view'] ?? '') === 'policy') {
 $history = ($_GET['view'] ?? '') === 'history';
 $days = Dashboard::period($_GET['days'] ?? null, $history);
 $today = intdiv(time(), 86400);
-$where = Dashboard::window($today, $days);
+$where = $access->restrict(Dashboard::window($today, $days));
 $periods = [7 => '7 dias', 30 => '30 dias', 90 => '90 dias'];
 $params = ['view' => $history ? 'history' : 'overview', 'days' => $days ?: 'all'];
 $link = static fn(array $args): string => htmlescape($url . '?' . http_build_query($args));
@@ -71,9 +88,11 @@ if ($history) {
     }
 } else {
     $operations = 0;
+    $dayColumn = $access->admin ? 'id' : 'utc_day';
     foreach ($DB->request([
-        'SELECT' => ['operations'], 'FROM' => 'glpi_plugin_secretguard_daily',
-        'WHERE' => [['id' => ['>=', $today - $days + 1]], ['id' => ['<=', $today]]],
+        'SELECT' => ['operations'],
+        'FROM' => $access->admin ? 'glpi_plugin_secretguard_daily' : 'glpi_plugin_secretguard_scopes',
+        'WHERE' => $access->restrict([[$dayColumn => ['>=', $today - $days + 1]], [$dayColumn => ['<=', $today]]]),
     ]) as $daily) {
         $operations += (int) $daily['operations'];
     }
@@ -122,7 +141,7 @@ Html::header('SecretGuard', $url, 'secretguard', $params['view']);
 <div class="sg">
     <div class="sg-head">
         <div>
-            <div class="sg-sub">SecretGuard · <?= htmlescape(PLUGIN_SECRETGUARD_VERSION) ?> · Todas as entidades</div>
+            <div class="sg-sub">SecretGuard · <?= htmlescape(PLUGIN_SECRETGUARD_VERSION) ?> · <?= $access->admin ? 'Todas as entidades' : 'Entidades ativas · apenas operações com entidade identificada' ?></div>
             <h1><?= $history ? 'Histórico de eventos' : 'Visão geral' ?></h1>
         </div>
         <nav class="sg-range" aria-label="Período UTC">
@@ -131,7 +150,9 @@ Html::header('SecretGuard', $url, 'secretguard', $params['view']);
             <?php endforeach ?>
         </nav>
     </div>
-    <?php if ($audit): ?>
+    <?php if (!$access->admin): ?>
+        <div class="sg-panel"><?= $audit ? 'Auditoria ativa' : 'Proteção ativa' ?> · Apenas consulta</div>
+    <?php elseif ($audit): ?>
         <form class="sg-panel sg-row sg-alert" method="post" action="<?= htmlescape($url) ?>">
             <input type="hidden" name="_glpi_csrf_token" value="<?= htmlescape(Session::getNewCSRFToken()) ?>">
             <input type="hidden" name="mode" value="protect">
@@ -161,7 +182,9 @@ Html::header('SecretGuard', $url, 'secretguard', $params['view']);
     <?php if (!$history): ?>
         <div class="sg-row">
             <span><strong><?= $operations ?></strong> operações analisadas · desde a instalação do contador no período selecionado</span>
+            <?php if ($access->admin): ?>
             <a href="<?= $link(['view' => 'policy']) ?>"><?= count(Policy::RULES) - count($policy->disabled) ?>/<?= count(Policy::RULES) ?> regras ativas · <?= Policy::LIMITS[$policy->limit] ?> · Políticas</a>
+            <?php endif ?>
         </div>
         <div class="sg-kpis">
         <?php foreach (Dashboard::OUTCOMES as $key => $label): ?>
@@ -232,7 +255,7 @@ Html::header('SecretGuard', $url, 'secretguard', $params['view']);
     <?php endif ?>
     <section class="sg-panel sg-list">
         <div class="sg-row">
-            <?php if ($history): ?>
+            <?php if ($history && $access->export): ?>
                 <a class="btn" href="<?= $link($params + ['export' => 'csv']) ?>">Exportar CSV filtrado</a>
             <?php endif ?>
             <h2><?= $history ? 'Eventos' : 'Eventos recentes' ?></h2>

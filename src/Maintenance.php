@@ -25,6 +25,7 @@ final class Maintenance
         $volume = 0;
         foreach ([
             "DELETE FROM glpi_plugin_secretguard_events WHERE created_at < FROM_UNIXTIME($epoch) ORDER BY created_at, id LIMIT 500",
+            "DELETE FROM glpi_plugin_secretguard_scopes WHERE utc_day < $first ORDER BY utc_day, id LIMIT 500",
             "DELETE FROM glpi_plugin_secretguard_daily WHERE id < $first ORDER BY id LIMIT 500",
         ] as $sql) {
             for ($batch = 0; $batch < 20; ++$batch) {

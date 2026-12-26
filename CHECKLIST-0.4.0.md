@@ -24,6 +24,14 @@
 - [ ] Testar retenção numa cópia descartável. Manter a eliminação desligada durante a validação inicial.
 - [ ] Confirmar que o pacote inclui templates/policy.php, public/css/dashboard.css e as novas classes.
 
+## Fase 3 · perfis e entidades
+
+- [x] Implementar consulta e CSV por perfil, com entidades ativas e histórico antigo reservado à administração global.
+- [ ] Validar no GLPI dois perfis sem gestão global e duas entidades distintas com dados fictícios.
+- [ ] Confirmar totais e CSV após mudança de entidade, seleção recursiva, raiz 0 e revogação.
+- [ ] Testar acesso direto a Políticas, POST e exportação sem permissões.
+- [ ] Confirmar contagem global preservada e retenção dos contadores por entidade.
+
 ## Avaliação comercial antes de definir preços
 
 - [ ] Pesquisar o catálogo GLPI, GitHub, integradores e ferramentas DLP para helpdesks. Guardar URLs e datas de consulta.

@@ -1,9 +1,10 @@
 <?php
 use GlpiPlugin\Secretguard\Dashboard;
+use GlpiPlugin\Secretguard\Access;
 use GlpiPlugin\Secretguard\HookHandler;
 use GlpiPlugin\Secretguard\Policy;
 
-if (!defined('GLPI_ROOT') || !isset($policy)) {
+if (!defined('GLPI_ROOT') || !isset($policy, $access) || !$access->admin) {
     exit;
 }
 $allowed = [];
@@ -59,4 +60,27 @@ $supported = HookHandler::TEXT_EXTENSIONS;
             <div class="mt-1"><?= htmlescape(implode(' · ', $extensions) ?: '—') ?></div></div>
         <?php endforeach ?>
     </section>
+    <?php if ($access->profiles()): ?>
+    <section class="sg-panel sg-policy">
+        <h2>Acessos por perfil</h2>
+        <small>Os acessos aplicam-se ao perfil ativo e às entidades selecionadas. O histórico sem entidade fica reservado a quem pode atualizar a configuração do GLPI com todas as entidades ativas. Esse acesso global prevalece sobre a seleção abaixo.</small>
+        <?php foreach ($DB->request(['SELECT' => ['id', 'name'], 'FROM' => 'glpi_profiles', 'WHERE' => ['interface' => 'central'], 'ORDER' => 'name ASC']) as $profile):
+            $id = (int) $profile['id'];
+            $level = Access::level($id);
+            ?>
+            <form method="post" class="sg-row" action="<?= htmlescape($url) ?>">
+                <input type="hidden" name="_glpi_csrf_token" value="<?= htmlescape(Session::getNewCSRFToken()) ?>">
+                <input type="hidden" name="mode" value="permissions">
+                <input type="hidden" name="profile_id" value="<?= $id ?>">
+                <label for="sg-profile-<?= $id ?>"><?= htmlescape($profile['name']) ?></label>
+                <select class="form-select w-auto" name="level" id="sg-profile-<?= $id ?>">
+                    <?php foreach (['Sem delegação', 'Consulta', 'Consulta e CSV'] as $value => $title): ?>
+                        <option value="<?= $value ?>" <?= $level === $value ? 'selected' : '' ?>><?= $title ?></option>
+                    <?php endforeach ?>
+                </select>
+                <button class="btn">Guardar acesso</button>
+            </form>
+        <?php endforeach ?>
+    </section>
+    <?php endif ?>
 </div>

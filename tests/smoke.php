@@ -36,6 +36,8 @@ namespace Symfony\Component\Console\Output {
 
 namespace {
     use GlpiPlugin\Secretguard\Console\ScanCommand;
+    use GlpiPlugin\Secretguard\Access;
+    use GlpiPlugin\Secretguard\EntityScope;
     use GlpiPlugin\Secretguard\Events;
     use GlpiPlugin\Secretguard\HookHandler;
     use Symfony\Component\Console\Input\InputInterface;
@@ -82,6 +84,7 @@ namespace {
     class DBmysql
     {
         public array $events = [];
+        public function fieldExists(...$args): bool { return false; }
         public function tableExists(...$args): bool { return false; }
         public array $ddl = [];
         public bool $incomplete = false;
@@ -97,6 +100,14 @@ namespace {
         {
             if ($query['FROM'] === 'glpi_plugin_secretguard_daily') {
                 yield ['operations' => 17];
+                return;
+            }
+            if ($query['FROM'] === 'glpi_profiles') {
+                yield ['id' => 3, 'name' => 'Lab'];
+                return;
+            }
+            if ($query['FROM'] === 'glpi_tickets' && isset($query['WHERE']['id'])) {
+                yield ['entities_id' => 9];
                 return;
             }
             if ($query['FROM'] === 'glpi_documenttypes') {
@@ -129,11 +140,24 @@ namespace {
             }
         }
     }
+    const READ = 1;
+    $_SESSION['glpiactiveprofile']['id'] = 1;
+    class ProfileRight
+    {
+        public static array $rights = [];
+        public static function getProfileRights(...$args): array { return self::$rights; }
+        public static function deleteProfileRights(...$args): bool { return true; }
+        public static function updateProfileRights($id, $rights): void { self::$rights = $rights; }
+    }
     class Session
     {
+        public static array $ids = [0];
+        public static function getLoginUserID(): int { return 1; }
+        public static function checkLoginUser(): void {}
+        public static function getActiveEntities(): array { return self::$ids; }
         public static bool $all = true;
         public static bool $allowed = true;
-        public static function haveRight($module, $right): bool { return self::$allowed && $module === 'config' && $right === UPDATE; }
+        public static function haveRight($module, $right): bool { return self::$allowed && in_array($module, ['config', 'profile'], true) && $right === UPDATE; }
         public static function checkRight($module, $right): void { check($module === 'config' && $right === UPDATE, 'permission'); }
         public static function canViewAllEntities(): bool { return self::$all; }
         public static function getNewCSRFToken(): string { return 'token'; }
@@ -230,7 +254,7 @@ namespace {
             && count($DB->ddl) === $writes + 1, 'retention off');
         Config::$values = ['keep_days' => '30', 'disabled' => 'PASSWORD_ASSIGNMENT'];
         check(GlpiPlugin\Secretguard\Maintenance::cronSecretguardRetention(new CronTask()) === 1
-            && count($DB->ddl) === $writes + 3, 'bounded retention');
+            && count($DB->ddl) === $writes + 4, 'bounded retention');
         $DB->events[] = ['id' => 999, 'itemtype' => '=FakeValue', 'rule_name' => 'sample.txt',
             'outcome' => '+FakeValue', 'quantity' => 0, 'event_epoch' => time()];
         $stream = fopen('php://temp', 'w+b');
@@ -240,6 +264,40 @@ namespace {
         fclose($stream);
         check(!preg_match('/FakeValue|sample.txt/', $exported) && str_contains($exported, 'OTHER;OTHER')
             && str_contains($exported, 'PASSWORD_ASSIGNMENT'), 'CSV metadata allowlist');
+        check(EntityScope::resolve(new CommonDBTM(['entities_id' => '0'])) === 0, 'root entity');
+        check(EntityScope::resolve(new CommonDBTM([])) === null, 'unresolved entity');
+        check(EntityScope::resolve(new CommonDBTM(['entities_id' => 'abc'])) === null, 'invalid entity');
+        $follow = new class(['itemtype' => 'Ticket', 'items_id' => 12, 'entities_id' => 0]) extends CommonDBTM {
+            public function getType(): string { return 'ITILFollowup'; }
+        };
+        check(EntityScope::resolve($follow) === 9, 'parent attribution');
+        check(Access::current()->save(['profile_id' => '3', 'level' => '1']), 'profile save');
+        Session::$all = Session::$allowed = false;
+        $_SESSION['glpiactiveprofile']['id'] = 3;
+        Session::$ids = [0, '7'];
+        $reader = Access::current();
+        check(!$reader->admin && !$reader->export && !$reader->profiles(), 'reader cannot administer');
+        check(!$reader->save(['profile_id' => '3', 'level' => '2']), 'no self promotion');
+        check($reader->restrict([]) === [['entities_id' => [0,7]]], 'session restriction');
+        check(!isset($menuHook([])['secretguard']['content']['policy']), 'reader menu');
+        foreach ([['GET', ['view' => 'policy']], ['GET', ['view' => 'history', 'export' => 'csv']], ['POST', []]] as [$method, $args]) {
+            $_GET = $args;
+            $_SERVER['REQUEST_METHOD'] = $method;
+            try {
+                require $page;
+                check(false, 'reader endpoint accepted');
+            } catch (LogicException $e) {
+                check($e->getMessage() === 'denied', 'reader denied');
+            }
+        }
+        ProfileRight::$rights[Access::CSV] = READ;
+        check(Access::current()->export && !Access::current()->admin, 'CSV permission');
+        Session::$ids = [];
+        check(Access::current() === null, 'empty scope');
+        ProfileRight::$rights = [];
+        Session::$ids = [7];
+        check(Access::current() === null, 'revocation');
+        Session::$all = Session::$allowed = true;
         $beforeDb = serialize([$DB->events, $DB->ddl, Config::$values]);
         $scan = new ReflectionMethod(ScanCommand::class, 'execute');
         $out = new OutputInterface();
