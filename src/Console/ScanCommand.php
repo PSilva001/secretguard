@@ -32,7 +32,14 @@ final class ScanCommand extends AbstractCommand
         'NotImportedEmail'   => ['glpi_notimportedemails', ['subject'], null],
         'QueuedNotification' => ['glpi_queuednotifications', ['name', 'body_text', 'body_html'], 'items_id'],
         'Log'                => ['glpi_logs', ['old_value', 'new_value'], 'items_id'],
+        'Document'           => ['glpi_documents', ['_content'], null],
     ];
+
+    private const TEXT_EXTENSIONS = [
+        'txt', 'log', 'env', 'json', 'yml', 'yaml', 'xml', 'csv',
+        'ini', 'cfg', 'conf', 'pem', 'key', 'pub', 'sql', 'sh', 'ps1', 'md',
+    ];
+    private const MAX_DOCUMENT_BYTES = 2097152;
 
     /** Origens cujas colunas de data fogem ao habitual. */
     private const DATE_COLUMNS = [
@@ -66,6 +73,7 @@ final class ScanCommand extends AbstractCommand
         $redactor = new Redactor();
         $findings = $totals = $affected = $analyzed = $failed = [];
         $errors = 0;
+        $skipped = ['tipo não suportado' => 0, 'grande' => 0, 'em falta' => 0, 'ilegível' => 0];
 
         foreach (self::SOURCES as $type => [$table, $fields, $parent]) {
             $analyzed[$type] = 0;
@@ -98,6 +106,16 @@ final class ScanCommand extends AbstractCommand
                 foreach ($rows as $row) {
                     $id = (int) $row['id'];
                     $lastId = $id;
+                    if ($type === 'Document') {
+                        [$content, $reason] = $this->readDocument((string) ($row['filepath'] ?? ''));
+                        if ($reason !== null) {
+                            $skipped[$reason]++;
+                            continue;
+                        }
+                        // Segunda passagem sem "<": em XML e afins o segredo pode estar dentro de uma etiqueta.
+                        $row['_content'] = $content;
+                        $row['_untagged'] = str_replace('<', ' ', $content);
+                    }
                     $analyzed[$type]++;
 
                     // Onde o técnico tem de ir: o item-pai.
@@ -115,6 +133,11 @@ final class ScanCommand extends AbstractCommand
 
                         try {
                             $matches = $this->countMatches($redactor, $raw);
+                            if ($type === 'Document') {
+                                foreach ($this->countMatches($redactor, $row['_untagged']) as $rule => $count) {
+                                    $matches[$rule] = max($matches[$rule] ?? 0, $count);
+                                }
+                            }
                         } catch (Throwable) {
                             $errors++;
                             continue;
@@ -124,7 +147,7 @@ final class ScanCommand extends AbstractCommand
                             $affected["{$type}:{$id}"] = true;
                             $totals[$rule] = ($totals[$rule] ?? 0) + $count;
                             $date = (string) ($row[$dateColumns[0]] ?? $row['date_creation'] ?? '');
-                            $findings[] = [$type, $id, $where_is, $field, $rule, $count, $date];
+                            $findings[] = [$type, $id, $where_is, $field === '_content' ? 'anexo' : $field, $rule, $count, $date];
                         }
                     }
                 }
@@ -152,10 +175,39 @@ final class ScanCommand extends AbstractCommand
             $output->writeln("- analisados {$type}: {$count}" . (in_array($type, $failed, true) ? ' (LEITURA FALHOU)' : ''));
         }
         $output->writeln('- registos ignorados por erro: ' . $errors);
-        $output->writeln('- origens não analisadas: documentos, formulários');
+        foreach ($skipped as $reason => $count) {
+            $output->writeln("- documentos ignorados ({$reason}): {$count}");
+        }
+        $output->writeln('- origens não analisadas: formulários');
 
         // Uma leitura falhada é erro; enquanto houver origens por analisar, a análise é incompleta.
         return $failed !== [] ? self::EXIT_ERROR : self::EXIT_INCOMPLETE;
+    }
+
+    /** @return array{0: ?string, 1: ?string} conteúdo, ou o motivo para ignorar */
+    private function readDocument(string $filepath): array
+    {
+        if (!in_array(strtolower(pathinfo($filepath, PATHINFO_EXTENSION)), self::TEXT_EXTENSIONS, true)) {
+            return [null, 'tipo não suportado'];
+        }
+
+        $root = realpath(GLPI_DOC_DIR);
+        $path = realpath(GLPI_DOC_DIR . '/' . $filepath);
+        if ($root === false || $path === false || !str_starts_with($path, $root . DIRECTORY_SEPARATOR)) {
+            return [null, 'em falta'];
+        }
+
+        $size = is_readable($path) ? filesize($path) : false;
+        if ($size === false) {
+            return [null, 'ilegível'];
+        }
+        if ($size > self::MAX_DOCUMENT_BYTES) {
+            return [null, 'grande'];
+        }
+
+        $content = file_get_contents($path);
+
+        return $content === false ? [null, 'ilegível'] : [$content, null];
     }
 
     /** Só devolve contagens: o texto analisado nunca sai daqui. */
