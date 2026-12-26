@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Glpi\DBAL\QueryExpression;
 use GlpiPlugin\Secretguard\Events;
 
 if (!defined('GLPI_ROOT')) {
@@ -41,7 +42,7 @@ $rules = [];
 foreach ($DB->request([
     'SELECT' => ['outcome', 'rule_name', 'SUM' => 'quantity AS hits', 'COUNT' => 'id AS records'],
     'FROM' => Events::TABLE,
-    'WHERE' => ['created_at' => ['>=', gmdate('Y-m-d H:i:s', time() - 30 * 86400)]],
+    'WHERE' => ['created_at' => ['>=', new QueryExpression('FROM_UNIXTIME(UNIX_TIMESTAMP() - 2592000)')]],
     'GROUP' => ['outcome', 'rule_name'],
 ]) as $row) {
     $outcome = $row['outcome'];
@@ -55,7 +56,13 @@ foreach ($DB->request([
 }
 arsort($rules);
 $before = max(0, (int) ($_GET['before'] ?? 0));
-$query = ['FROM' => Events::TABLE, 'ORDER' => 'id DESC', 'LIMIT' => 26];
+$query = [
+    'SELECT' => ['id', 'itemtype', 'outcome', 'rule_name', 'quantity',
+        new QueryExpression('UNIX_TIMESTAMP(`created_at`)', 'event_epoch')],
+    'FROM' => Events::TABLE,
+    'ORDER' => 'id DESC',
+    'LIMIT' => 26,
+];
 if ($before) {
     $query['WHERE'] = ['id' => ['<', $before]];
 }
@@ -116,7 +123,7 @@ Html::header('SecretGuard', $url, 'config', 'plugin');
             <?php endif ?>
             <?php foreach ($events as $event): ?>
                 <tr>
-                    <td><?= htmlescape($event['created_at']) ?></td>
+                    <td><?= gmdate('Y-m-d H:i:s', (int) $event['event_epoch']) ?></td>
                     <td><?= htmlescape($event['itemtype']) ?></td>
                     <td><?= htmlescape($event['rule_name']) ?></td>
                     <td><?= $labels[$event['outcome']] ?? '—' ?></td>

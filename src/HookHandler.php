@@ -135,7 +135,9 @@ final class HookHandler
         Events::record($type, $audit ? 'audit' : 'masked', $counts);
         if (!$audit && !isCommandLine()) {
             Session::addMessageAfterRedirect(sprintf(
-                'SecretGuard · %d possíveis segredos mascarados. Substitua as credenciais expostas.',
+                array_sum($counts) === 1
+                    ? 'SecretGuard · %d possível segredo mascarado. Substitua a credencial exposta.'
+                    : 'SecretGuard · %d possíveis segredos mascarados. Substitua as credenciais expostas.',
                 array_sum($counts)
             ), false, WARNING);
         }

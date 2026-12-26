@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 // Stand-alone contract tests. No GLPI installation, database or network required.
+namespace Glpi\DBAL { class QueryExpression { public function __construct(...$args) {} } }
+
 namespace Glpi\Toolbox {
     class Sanitizer
     {
@@ -74,13 +76,14 @@ namespace {
     class DBmysql
     {
         public array $events = [];
+        public function tableExists(...$args): bool { return false; }
         public array $ddl = [];
         public bool $incomplete = false;
         public function doQuery($sql): bool { $this->ddl[] = $sql; return true; }
         public function insert($table, $data): bool
         {
             check($table === Events::TABLE, 'unexpected table');
-            $this->events[] = ['id' => count($this->events) + 1] + $data;
+            $this->events[] = ['id' => count($this->events) + 1, 'event_epoch' => time()] + $data;
             return true;
         }
         public function request($query): Generator

@@ -24,7 +24,6 @@ final class Events
         try {
             foreach ($counts as $rule => $quantity) {
                 if (!$DB->insert(self::TABLE, [
-                    'created_at' => gmdate('Y-m-d H:i:s'),
                     'itemtype' => $type,
                     'outcome' => $outcome,
                     'rule_name' => $rule,

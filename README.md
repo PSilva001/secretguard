@@ -1,6 +1,6 @@
 # SecretGuard for GLPI 11
 
-**0.3.0 · release candidate for GLPI 11** — local detection, masking and a metadata-only dashboard.
+**0.3.1 · release candidate for GLPI 11** — local detection, masking and a metadata-only dashboard.
 
 ## Deployment and operating modes
 
