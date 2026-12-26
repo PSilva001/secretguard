@@ -1,6 +1,6 @@
 # SecretGuard for GLPI 11
 
-**0.3.1 · release candidate for GLPI 11** — local detection, masking and a metadata-only dashboard.
+**0.3.1 · beta for GLPI 11** — local detection, masking and a metadata-only dashboard.
 
 ## Deployment and operating modes
 
@@ -27,7 +27,7 @@ dashboard import or external requests. The optional CSV is created exclusively. 
 Exit codes are 0 for complete, 1 for invalid options or output failure and 2 for incomplete scans including skipped files.
 Results accumulate in memory, so test resource usage before large runs.
 
-> **Important Security Note:** Redacting a secret inside a ticket **does not make that credential safe**. Once a password, token, or private key is pasted into a form or sent via email, it must be treated as compromised and rotated immediately. SecretGuard is designed to **contain the blast radius**—preventing cleartext secrets from persisting in the GLPI database, backups, notification queues, and text attachments.
+> **Important Security Note:** Redacting a secret inside a ticket **does not make that credential safe**. Once a password, token, or private key is pasted into a form or sent via email, it must be treated as compromised and rotated immediately. Verify email delivery and notification queues separately. Historical copies and backups may retain exposed credentials.
 
 ## What It Protects
 
@@ -71,6 +71,10 @@ eligible uploads are blocked in protection mode. Replacements are checked in bot
 - PHP `>= 8.2`
 
 ## Installation
+
+Download [the packaged beta](https://github.com/PSilva001/secretguard/releases/tag/v0.3.1) and verify SHA256SUMS.
+Use the named ZIP or TAR.GZ asset for the included production autoloader. The interface is currently in Portuguese.
+
 
 1. Extract the plugin into your GLPI `plugins/secretguard` directory.
 2. Run `composer install --no-dev --optimize-autoloader` inside `plugins/secretguard` (if installing from source).
