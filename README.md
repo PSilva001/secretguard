@@ -5,17 +5,28 @@
 ## Deployment and operating modes
 
 Install or upgrade through Setup → Plugins, then enable SecretGuard. The installation hook creates
-`glpi_plugin_secretguard_events`. Do not uninstall to upgrade. Uninstalling drops the events table and mode setting.
+`glpi_plugin_secretguard_events`. Do not uninstall to upgrade. Uninstalling removes plugin tables and settings.
+For an existing 0.4.0 development installation, rerun the installation hook with
+`plugin:install secretguard --force --username=glpi` while disabled, then enable it again.
+Include the templates directory and public assets when packaging.
 Open the plugin configuration link or `/plugins/secretguard/front/dashboard.php` with configuration update
 rights and all entities active. Changes apply to the entire instance.
 
 - **Proteção** (default) masks recognized values before supported writes. Detection does not rotate credentials.
-- **Auditoria** requires explicit acknowledgement. Original text and files remain unchanged, including on scan errors.
-  GLPI may store or send plaintext credentials. Use only in a controlled environment and reactivate protection afterwards.
+- **Auditoria** requires explicit acknowledgement and a duration of 15 minutes, 1 hour, 24 hours or 7 days. Original text and files remain unchanged, including on scan errors.
+  GLPI may store or send plaintext credentials. Use only in a controlled environment. Each hook checks the UTC deadline at entry. Expired and legacy indefinite audit settings default to protection. Refresh the page to see the current state. Earlier content is unchanged.
 - Open SecretGuard → Visão geral or Histórico in the sidebar. Periods cover 7, 30 or 90 UTC calendar days including today. History also supports all dates. Cards and rule names open filtered history. The trend and percentages include masked and audit-only detections. Severity estimates are based solely on rule type. Skips, blocks and errors count events, not detections. Each event stores a numeric event ID,
   UTC timestamp, object type, outcome, rule or reason and count. No user ID, ticket ID, title, path or content.
   One row per rule per pre-write attempt, so counts do not prove successful saves or unique incidents.
-  No events for clean scans. No automatic expiry. Logging errors go to the GLPI error log without undoing masking.
+  No events for clean scans. Manual policy and mode changes appear as zero-detection settings events. Logging errors go to the GLPI error log without undoing masking.
+
+## Policies, operations and retention
+
+- Políticas controls the six rules for live writes and the attachment limit (512 KiB, 1 MiB or 2 MiB). At least one rule must remain active. Disabled rules can leave secrets in cleartext. Coverage compares uploadable extensions to the plugin list, without inspecting files.
+- The daily counter records successful scans, including clean ones, once per hook with eligible input. It starts at installation without backfill. The daily table uses the UTC day since Unix epoch as its primary key. Skips and errors are excluded.
+- Retention defaults to off. The hourly GLPI automatic action SecretguardRetention needs a working scheduler. It permanently removes only plugin events and daily counters older than the selected number of UTC calendar days including today, up to 20 batches of 500 per table per run. Back up these tables before enabling it. The 90-day view may be partial with shorter retention.
+- Histórico exports all matching rows across pages as UTF-8 semicolon CSV using fixed identifiers and UTC timestamps. Only administrators with the same dashboard permissions can export. Protect downloaded metadata.
+- Live policies and retention do not affect the historical CLI scanner.
 
 ## Historical audit (CLI only)
 
@@ -38,7 +49,7 @@ SecretGuard hooks into `pre_item_add` and `pre_item_update` (before database per
 - `TicketTask` (`content`)
 - `ITILSolution` (`content`)
 - `NotImportedEmail` (`subject`)
-- `Document` (plain-text attachments up to 2 MB: `.txt`, `.log`, `.env`, `.json`, `.yml`, `.yaml`, `.xml`, `.csv`, `.ini`, `.cfg`, `.conf`, `.pem`, `.key`, `.pub`, `.sql`, `.sh`, `.ps1`, `.md`)
+- `Document` (plain-text attachments up to 2 MiB by default: `.txt`, `.log`, `.env`, `.json`, `.yml`, `.yaml`, `.xml`, `.csv`, `.ini`, `.cfg`, `.conf`, `.pem`, `.key`, `.pub`, `.sql`, `.sh`, `.ps1`, `.md`)
 
 ## Supported Secret Patterns
 

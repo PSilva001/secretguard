@@ -12,6 +12,20 @@ final class Redactor
         'true', 'false', 'redacted', 'hidden', 'xxxx', 'xxxxxx',
     ];
 
+    public function __construct(private readonly array $disabled = [])
+    {
+    }
+
+    private function disabled(string $rule): bool
+    {
+        return in_array($rule, $this->disabled, true);
+    }
+
+    private function assignmentRule(string $label): string
+    {
+        return stripos($label, 'aws_secret_access_key') !== false ? 'AWS_SECRET' : 'PASSWORD_ASSIGNMENT';
+    }
+
     public function scanAndRedact(string $input): ScanResult
     {
         $matches = [];
@@ -22,7 +36,10 @@ final class Redactor
         $input = $this->replace(
             "/-----BEGIN{$gap}{$label}(?:(?!-----BEGIN)[\s\S])*?-----END{$gap}{$label}/",
             $input,
-            function () use (&$matches): string {
+            function (array $m) use (&$matches): string {
+                if ($this->disabled('PRIVATE_KEY')) {
+                    return $m[0];
+                }
                 $matches['PRIVATE_KEY'] = ($matches['PRIVATE_KEY'] ?? 0) + 1;
                 return '[REDACTED:PRIVATE_KEY]';
             }
@@ -34,6 +51,9 @@ final class Redactor
             '~("(?:[a-z0-9]+_)*' . $key . '"\\s*:\\s*")((?:[^"\\\\]++|\\\\.)++)(")~i',
             $input,
             function (array $m) use (&$matches): string {
+                if ($this->disabled($this->assignmentRule($m[1]))) {
+                    return $m[0];
+                }
                 $value = json_decode('"' . $m[2] . '"');
                 if (!is_string($value) || $this->isPlaceholder($value)) {
                     return $m[0];
@@ -46,6 +66,9 @@ final class Redactor
             '~(<(' . $key . ')\b[^>]*>\s*)(?:<!\[CDATA\[(.*?)\]\]>|([^<]+?))(\s*</\2\s*>)~is',
             $input,
             function (array $m) use (&$matches): string {
+                if ($this->disabled($this->assignmentRule($m[2]))) {
+                    return $m[0];
+                }
                 $value = $m[3] !== '' ? $m[3] : $m[4];
                 if (trim($value) === '' || $this->isPlaceholder($value)) {
                     return $m[0];
@@ -82,6 +105,9 @@ final class Redactor
             'GITHUB_TOKEN' => '/\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b/',
         ];
         foreach ($simple as $rule => $pattern) {
+            if ($this->disabled($rule)) {
+                continue;
+            }
             $text = $this->replace($pattern, $text, function () use (&$matches, $rule): string {
                 $matches[$rule] = ($matches[$rule] ?? 0) + 1;
                 return "[REDACTED:{$rule}]";
@@ -94,6 +120,9 @@ final class Redactor
             $text,
             function (array $m) use (&$matches): string {
                 if ($this->isPlaceholder($m[2])) {
+                    return $m[0];
+                }
+                if ($this->disabled('URL_CREDENTIALS')) {
                     return $m[0];
                 }
                 $matches['URL_CREDENTIALS'] = ($matches['URL_CREDENTIALS'] ?? 0) + 1;
@@ -109,6 +138,9 @@ final class Redactor
             . '(?:(&quot;|&#34;|&#39;|&#x27;|&apos;|"|\')((?:(?!\2)[^<>\r\n])+)(\2)|(' . $value . '))/i',
             $text,
             function (array $m) use (&$matches): string {
+                if ($this->disabled($this->assignmentRule($m[1]))) {
+                    return $m[0];
+                }
                 $quoted = ($m[2] ?? '') !== '';
                 $secret = $quoted ? $m[3] : $m[5];
                 if ($this->isPlaceholder($secret)
@@ -123,10 +155,9 @@ final class Redactor
 
     private function maskAssignment(array &$matches, string $label): string
     {
-        $aws = stripos($label, 'aws_secret_access_key') !== false;
-        $rule = $aws ? 'AWS_SECRET' : 'PASSWORD_ASSIGNMENT';
+        $rule = $this->assignmentRule($label);
         $matches[$rule] = ($matches[$rule] ?? 0) + 1;
-        return $aws ? '[REDACTED:AWS_SECRET]' : '[REDACTED:PASSWORD]';
+        return $rule === 'AWS_SECRET' ? '[REDACTED:AWS_SECRET]' : '[REDACTED:PASSWORD]';
     }
 
     /** Falha de forma visível: um erro de regex nunca pode deixar passar o texto em silêncio. */

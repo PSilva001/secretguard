@@ -64,8 +64,14 @@ namespace {
     {
         public static array $values = [];
         public static function getConfigurationValues(...$args): array { return self::$values; }
-        public static function setConfigurationValues($context, $values): void { self::$values = $values; }
+        public static function setConfigurationValues($context, $values): void { self::$values = $values + self::$values; }
         public static function deleteConfigurationValues(...$args): void { self::$values = []; }
+    }
+    class CronTask
+    {
+        public function getFromDBbyName(...$args): bool { return false; }
+        public static function register(...$args): bool { return true; }
+        public function addVolume($n): void {}
     }
     class DBConnection
     {
@@ -80,6 +86,7 @@ namespace {
         public array $ddl = [];
         public bool $incomplete = false;
         public function doQuery($sql): bool { $this->ddl[] = $sql; return true; }
+        public function affectedRows(): int { return 1; }
         public function insert($table, $data): bool
         {
             check($table === Events::TABLE, 'unexpected table');
@@ -88,6 +95,15 @@ namespace {
         }
         public function request($query): Generator
         {
+            if ($query['FROM'] === 'glpi_plugin_secretguard_daily') {
+                yield ['operations' => 17];
+                return;
+            }
+            if ($query['FROM'] === 'glpi_documenttypes') {
+                yield ['ext' => 'TXT'];
+                yield ['ext' => 'pdf'];
+                return;
+            }
             if ($query['FROM'] === Events::TABLE) {
                 if (isset($query['GROUP'])) {
                     yield ['utc_day' => intdiv(time(),86400), 'rule_name' => 'PASSWORD_ASSIGNMENT', 'outcome' => 'audit', 'hits' => 42, 'records' => 1];
@@ -173,7 +189,7 @@ namespace {
         $page = dirname(__DIR__) . '/front/dashboard.php';
         $_SERVER['REQUEST_METHOD'] = 'POST';
         foreach ([false, true] as $ack) {
-            $_POST = ['mode' => 'audit', 'ack' => $ack ? '1' : '0'];
+            $_POST = ['mode' => 'audit', 'duration' => '900', 'ack' => $ack ? '1' : '0'];
             try { require $page; } catch (LogicException $e) { check($e->getMessage() === 'redirect', 'POST redirect'); }
             check(Events::auditing() === $ack, 'audit acknowledgement');
         }
@@ -197,6 +213,33 @@ namespace {
         $list = ob_get_clean();
         check(str_contains($list, 'Histórico de eventos') && str_contains($list, 'value="audit" selected'), 'history filters');
         check(!str_contains($list, 'FakeValue') && !str_contains($list, 'bad'), 'history privacy');
+        $_GET = ['view' => 'policy'];
+        ob_start();
+        require $page;
+        $settings = ob_get_clean();
+        check(str_contains($settings, 'Permitidas e suportadas (1)') && str_contains($settings, 'pdf'), 'coverage');
+        Config::$values = ['mode' => 'audit:' . (time() - 1)];
+        $item = new CommonDBTM(['content' => $raw]);
+        HookHandler::handlePreWrite($item);
+        check(!str_contains($item->input['content'], 'FakeValue'), 'expired audit protects');
+        $writes = count($DB->ddl);
+        HookHandler::handlePreWrite(new CommonDBTM(['content' => 'clean']));
+        HookHandler::handlePreWrite(new CommonDBTM(['status' => 1]));
+        check(count($DB->ddl) === $writes + 1, 'one clean scan');
+        check(GlpiPlugin\Secretguard\Maintenance::cronSecretguardRetention(new CronTask()) === 0
+            && count($DB->ddl) === $writes + 1, 'retention off');
+        Config::$values = ['keep_days' => '30', 'disabled' => 'PASSWORD_ASSIGNMENT'];
+        check(GlpiPlugin\Secretguard\Maintenance::cronSecretguardRetention(new CronTask()) === 1
+            && count($DB->ddl) === $writes + 3, 'bounded retention');
+        $DB->events[] = ['id' => 999, 'itemtype' => '=FakeValue', 'rule_name' => 'sample.txt',
+            'outcome' => '+FakeValue', 'quantity' => 0, 'event_epoch' => time()];
+        $stream = fopen('php://temp', 'w+b');
+        GlpiPlugin\Secretguard\HistoryCsv::write($stream, ['FROM' => Events::TABLE]);
+        rewind($stream);
+        $exported = stream_get_contents($stream);
+        fclose($stream);
+        check(!preg_match('/FakeValue|sample.txt/', $exported) && str_contains($exported, 'OTHER;OTHER')
+            && str_contains($exported, 'PASSWORD_ASSIGNMENT'), 'CSV metadata allowlist');
         $beforeDb = serialize([$DB->events, $DB->ddl, Config::$values]);
         $scan = new ReflectionMethod(ScanCommand::class, 'execute');
         $out = new OutputInterface();

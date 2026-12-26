@@ -19,12 +19,10 @@ final class HookHandler
         'NotImportedEmail' => ['subject'],
     ];
 
-    private const TEXT_EXTENSIONS = [
+    public const TEXT_EXTENSIONS = [
         'txt', 'log', 'env', 'json', 'yml', 'yaml', 'xml', 'csv',
         'ini', 'cfg', 'conf', 'pem', 'key', 'pub', 'sql', 'sh', 'ps1', 'md',
     ];
-
-    private const MAX_DOCUMENT_BYTES = 2_097_152; // 2 MB
 
     public static function handlePreWrite(CommonDBTM $item): void
     {
@@ -36,8 +34,9 @@ final class HookHandler
 
         $audit = false;
         try {
-            $audit = Events::auditing();
-            $redactor = new Redactor();
+            $policy = Policy::load();
+            $audit = $policy->auditing(time());
+            $redactor = new Redactor($policy->disabled);
             $counts = [];
             foreach ($fields as $field) {
                 $raw = $item->input[$field] ?? null;
@@ -54,7 +53,9 @@ final class HookHandler
                     $counts[$rule] = ($counts[$rule] ?? 0) + $quantity;
                 }
             }
-            self::report($type, $audit, $counts);
+            if (isset($result)) {
+                self::report($type, $audit, $counts);
+            }
         } catch (\Throwable) {
             self::failure($item, $type, $audit);
         }
@@ -78,7 +79,8 @@ final class HookHandler
             } else {
                 return;
             }
-            $audit = Events::auditing();
+            $policy = Policy::load();
+            $audit = $policy->auditing(time());
             if (!is_string($name) || $name === '' || basename($name) !== $name || str_contains($name, '\\')) {
                 throw new \RuntimeException();
             }
@@ -102,15 +104,15 @@ final class HookHandler
                 if ($size === null) {
                     throw new \RuntimeException();
                 }
-                if ($size > self::MAX_DOCUMENT_BYTES) {
+                if ($size > ($policy->limit * 1024)) {
                     Events::record('Document', 'skipped', ['TOO_LARGE' => 0]);
                     return;
                 }
-                $content = stream_get_contents($file, self::MAX_DOCUMENT_BYTES + 1);
+                $content = stream_get_contents($file, ($policy->limit * 1024) + 1);
                 if ($content === false || strlen($content) !== $size || str_contains($content, "\0")) {
                     throw new \RuntimeException();
                 }
-                $result = (new Redactor())->scanAndRedact($content);
+                $result = (new Redactor($policy->disabled))->scanAndRedact($content);
                 if (!$audit && $result->hasMatches()) {
                     $length = strlen($result->content);
                     if (!rewind($file) || fwrite($file, $result->content) !== $length
@@ -129,6 +131,7 @@ final class HookHandler
 
     private static function report(string $type, bool $audit, array $counts): void
     {
+        Events::scanned();
         if (!$counts) {
             return;
         }

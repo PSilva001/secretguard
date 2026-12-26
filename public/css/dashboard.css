@@ -99,3 +99,8 @@
   .sg-bars {gap:1px}
   .sg .sg-range a {padding:6px 8px}
 }
+.sg .sg-policy {display:grid; gap:16px; overflow-wrap:anywhere}
+.sg .sg-options {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:12px}
+.sg .sg-options label {padding:12px; border:1px solid var(--line); border-radius:8px}
+.sg .sg-policy input {vertical-align:middle; accent-color:var(--accent)}
+.sg .sg-policy .sg-row label {flex:1 1 320px}

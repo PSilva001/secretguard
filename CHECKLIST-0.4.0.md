@@ -14,6 +14,16 @@
 - [ ] Rever traduções, acessibilidade, regras de gravidade e retenção.
 - [ ] Validar instalação limpa e atualização, CI, documentação e pacote com public/css/dashboard.css e src/Dashboard.php.
 
+## Fase 2 · validação local
+
+- [x] Implementar auditoria temporária, políticas, cobertura, contador diário, retenção opcional e CSV filtrado.
+- [ ] Verificar atualização sem perder eventos e registo da tarefa SecretguardRetention no GLPI.
+- [ ] Testar expiração aos 15 minutos com dados fictícios e confirmar proteção numa nova gravação.
+- [ ] Conferir operações limpas, várias regras na mesma operação e anexos acima do limite.
+- [ ] Validar permissões de Políticas e CSV, filtros, conteúdo e datas UTC com mais de uma página.
+- [ ] Testar retenção numa cópia descartável. Manter a eliminação desligada durante a validação inicial.
+- [ ] Confirmar que o pacote inclui templates/policy.php, public/css/dashboard.css e as novas classes.
+
 ## Avaliação comercial antes de definir preços
 
 - [ ] Pesquisar o catálogo GLPI, GitHub, integradores e ferramentas DLP para helpdesks. Guardar URLs e datas de consulta.

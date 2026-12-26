@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace GlpiPlugin\Secretguard;
 
-use Config;
 use Toolbox;
 
 final class Events
@@ -14,7 +13,22 @@ final class Events
 
     public static function auditing(): bool
     {
-        return (Config::getConfigurationValues(self::CONTEXT, ['mode'])['mode'] ?? 'protect') === 'audit';
+        return Policy::load()->auditing(time());
+    }
+
+    // One atomic increment per successful hook, including clean submissions.
+    public static function scanned(): void
+    {
+        global $DB;
+        $day = intdiv(time(), 86400);
+        try {
+            if (!$DB->doQuery("INSERT INTO glpi_plugin_secretguard_daily (id, operations)
+                VALUES ($day, 1) ON DUPLICATE KEY UPDATE operations = operations + 1")) {
+                throw new \RuntimeException();
+            }
+        } catch (\Throwable) {
+            Toolbox::logInFile('php-errors', "[SecretGuard] Daily counter unavailable.\n");
+        }
     }
 
     /** Only internal identifiers and counters cross the logging boundary. */

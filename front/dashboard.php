@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use Glpi\DBAL\QueryExpression;
 use GlpiPlugin\Secretguard\Events;
+use GlpiPlugin\Secretguard\HistoryCsv;
+use GlpiPlugin\Secretguard\Policy;
 use GlpiPlugin\Secretguard\Dashboard;
 
 if (!defined('GLPI_ROOT')) {
@@ -19,18 +21,33 @@ if (!Plugin::isPluginActive('secretguard') || !Session::canViewAllEntities()) {
 $url = $CFG_GLPI['root_doc'] . '/plugins/secretguard/front/dashboard.php';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // GLPI 11 CheckCsrfListener validates the form token before dispatch.
-    $mode = $_POST['mode'] ?? '';
-    if (!in_array($mode, ['audit', 'protect'], true)
-        || ($mode === 'audit' && ($_POST['ack'] ?? '') !== '1')) {
-        Session::addMessageAfterRedirect('Confirme o risco antes de ativar a auditoria.', false, ERROR);
+    $changes = Policy::changes($_POST, time());
+    if ($changes === null) {
+        Session::addMessageAfterRedirect('Confirme o risco, o período e pelo menos uma regra nas políticas.', false, ERROR);
     } else {
-        Config::setConfigurationValues(Events::CONTEXT, ['mode' => $mode]);
+        Config::setConfigurationValues(Events::CONTEXT, $changes);
+        $saved = Config::getConfigurationValues(Events::CONTEXT);
+        if (array_diff_assoc($changes, $saved)) {
+            Session::addMessageAfterRedirect('Verifique as definições. A gravação ficou incompleta.', false, ERROR);
+        } else {
+            $reason = match ($_POST['mode']) {
+                'audit' => 'AUDIT_STARTED', 'protect' => 'PROTECT_STARTED', 'policy' => 'POLICY_SAVED',
+            };
+            Events::record('SecretGuard', 'settings', [$reason => 0]);
+        }
     }
-    Html::redirect($url);
+    Html::redirect($url . (($_POST['mode'] ?? '') === 'policy' ? '?view=policy' : ''));
     exit;
 }
 
-$audit = Events::auditing();
+$policy = Policy::load();
+$audit = $policy->auditing(time());
+if (($_GET['view'] ?? '') === 'policy') {
+    Html::header('SecretGuard', $url, 'secretguard', 'policy');
+    require dirname(__DIR__) . '/templates/policy.php';
+    Html::footer();
+    return;
+}
 $history = ($_GET['view'] ?? '') === 'history';
 $days = Dashboard::period($_GET['days'] ?? null, $history);
 $today = intdiv(time(), 86400);
@@ -40,7 +57,7 @@ $params = ['view' => $history ? 'history' : 'overview', 'days' => $days ?: 'all'
 $link = static fn(array $args): string => htmlescape($url . '?' . http_build_query($args));
 $filters = [
     'itemtype' => ['Origem', Dashboard::SOURCES],
-    'outcome' => ['Resultado', Dashboard::OUTCOMES],
+    'outcome' => ['Resultado', Dashboard::RESULTS],
     'rule_name' => ['Regra ou motivo', Dashboard::RULES],
 ];
 if ($history) {
@@ -53,6 +70,13 @@ if ($history) {
         }
     }
 } else {
+    $operations = 0;
+    foreach ($DB->request([
+        'SELECT' => ['operations'], 'FROM' => 'glpi_plugin_secretguard_daily',
+        'WHERE' => [['id' => ['>=', $today - $days + 1]], ['id' => ['<=', $today]]],
+    ]) as $daily) {
+        $operations += (int) $daily['operations'];
+    }
     $rows = $DB->request([
         'SELECT' => ['outcome', 'rule_name', 'SUM' => 'quantity AS hits', 'COUNT' => 'id AS records',
             new QueryExpression('FLOOR(UNIX_TIMESTAMP(`created_at`) / 86400)', 'utc_day')],
@@ -65,7 +89,8 @@ if ($history) {
     $peak = max(array_map('array_sum', $series));
 }
 $before = $history ? max(0, (int) ($_GET['before'] ?? 0)) : 0;
-if ($before) {
+$export = $history && ($_GET['export'] ?? '') === 'csv';
+if ($before && !$export) {
     $where[] = ['id' => ['<', $before]];
 }
 $limit = $history ? 25 : 6;
@@ -76,6 +101,13 @@ $query = [
 ];
 if ($where) {
     $query['WHERE'] = $where;
+}
+if ($export) {
+    header('Content-Type: text/csv; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="secretguard-events.csv"');
+    header('Cache-Control: private, no-store');
+    HistoryCsv::write(fopen('php://output', 'wb'), $query);
+    exit;
 }
 $events = iterator_to_array($DB->request($query), false);
 $more = count($events) > $limit;
@@ -103,15 +135,23 @@ Html::header('SecretGuard', $url, 'secretguard', $params['view']);
         <form class="sg-panel sg-row sg-alert" method="post" action="<?= htmlescape($url) ?>">
             <input type="hidden" name="_glpi_csrf_token" value="<?= htmlescape(Session::getNewCSRFToken()) ?>">
             <input type="hidden" name="mode" value="protect">
-            <span><strong>Auditoria ativa.</strong> O GLPI pode guardar e enviar credenciais em claro.</span>
+            <span><strong>Auditoria ativa até <?= gmdate('d/m/Y H:i:s', $policy->until) ?> UTC.</strong> O GLPI pode guardar e enviar credenciais em claro.</span>
             <button class="btn btn-warning">Reativar proteção</button>
         </form>
     <?php else: ?>
+        <?php if ($policy->until && $policy->until <= time()): ?>
+            <small>A auditoria terminou em <?= gmdate('d/m/Y H:i:s', $policy->until) ?> UTC. A proteção foi retomada.</small>
+        <?php endif ?>
         <details class="sg-panel sg-mode">
             <summary><i class="ti ti-shield-check"></i> Proteção ativa <span>Gerir modo <i class="ti ti-chevron-down"></i></span></summary>
             <form method="post" action="<?= htmlescape($url) ?>">
                 <input type="hidden" name="_glpi_csrf_token" value="<?= htmlescape(Session::getNewCSRFToken()) ?>">
                 <input type="hidden" name="mode" value="audit">
+                <label>Duração <select class="form-select" name="duration">
+                    <?php foreach (Policy::DURATIONS as $seconds => $label): ?>
+                        <option value="<?= $seconds ?>"><?= $label ?></option>
+                    <?php endforeach ?>
+                </select></label>
                 <label><input type="checkbox" required name="ack" value="1">
                     Aceito que em auditoria o GLPI possa guardar e enviar credenciais em claro em todas as entidades.</label>
                 <button class="btn btn-outline-warning">Ativar auditoria</button>
@@ -119,6 +159,10 @@ Html::header('SecretGuard', $url, 'secretguard', $params['view']);
         </details>
     <?php endif ?>
     <?php if (!$history): ?>
+        <div class="sg-row">
+            <span><strong><?= $operations ?></strong> operações analisadas · desde a instalação do contador no período selecionado</span>
+            <a href="<?= $link(['view' => 'policy']) ?>"><?= count(Policy::RULES) - count($policy->disabled) ?>/<?= count(Policy::RULES) ?> regras ativas · <?= Policy::LIMITS[$policy->limit] ?> · Políticas</a>
+        </div>
         <div class="sg-kpis">
         <?php foreach (Dashboard::OUTCOMES as $key => $label): ?>
             <a class="sg-panel sg-<?= $key ?>" href="<?= $link(['view' => 'history', 'outcome' => $key, 'days' => $days]) ?>">
@@ -188,6 +232,9 @@ Html::header('SecretGuard', $url, 'secretguard', $params['view']);
     <?php endif ?>
     <section class="sg-panel sg-list">
         <div class="sg-row">
+            <?php if ($history): ?>
+                <a class="btn" href="<?= $link($params + ['export' => 'csv']) ?>">Exportar CSV filtrado</a>
+            <?php endif ?>
             <h2><?= $history ? 'Eventos' : 'Eventos recentes' ?></h2>
             <a href="<?= $link(['view' => $history ? 'overview' : 'history', 'days' => $days ?: 30]) ?>">
                 <?= $history ? 'Visão geral' : 'Ver histórico' ?> <i class="ti ti-arrow-right"></i>
@@ -221,14 +268,14 @@ Html::header('SecretGuard', $url, 'secretguard', $params['view']);
                 <?php foreach ($events as $event):
                     $rule = $event['rule_name'];
                     $severity = Dashboard::severity($rule);
-                    $result = isset($icons[$event['outcome']]) ? $event['outcome'] : 'unknown';
+                    $result = isset(Dashboard::RESULTS[$event['outcome']]) ? $event['outcome'] : 'unknown';
                     ?>
                     <tr>
                         <td><?= gmdate('d/m/Y H:i:s', (int) $event['event_epoch']) ?></td>
                         <td><?= Dashboard::SOURCES[$event['itemtype']] ?? 'Outro' ?></td>
                         <td title="<?= htmlescape($rule) ?>"><?= Dashboard::RULES[$rule] ?? 'Outra' ?></td>
                         <td><span class="sg-level" data-level="<?= $severity ?>"><?= $severity ?></span></td>
-                        <td><span class="sg-pill sg-<?= $result ?>"><?= Dashboard::OUTCOMES[$result] ?? '—' ?></span></td>
+                        <td><span class="sg-pill sg-<?= $result ?>"><?= Dashboard::RESULTS[$result] ?? '—' ?></span></td>
                         <td><?= (int) $event['quantity'] ?></td>
                     </tr>
                 <?php endforeach ?>

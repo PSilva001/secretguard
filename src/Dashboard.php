@@ -16,10 +16,14 @@ final class Dashboard
         'PRIVATE_KEY' => 'Chaves privadas',
         'GITHUB_TOKEN' => 'Tokens GitHub',
         'UNSUPPORTED' => 'Formato sem suporte',
-        'TOO_LARGE' => 'Acima de 2 MiB',
+        'TOO_LARGE' => 'Acima do limite',
+        'AUDIT_STARTED' => 'Auditoria temporária ativada',
+        'PROTECT_STARTED' => 'Proteção reativada manualmente',
+        'POLICY_SAVED' => 'Políticas guardadas',
         'SCAN_ERROR' => 'Falha de análise',
     ];
     public const SOURCES = [
+        'SecretGuard' => 'SecretGuard',
         'Ticket' => 'Ticket', 'ITILFollowup' => 'Acompanhamento', 'Document' => 'Anexo',
         'TicketTask' => 'Tarefa', 'ITILSolution' => 'Solução', 'NotImportedEmail' => 'Email rejeitado',
     ];
@@ -27,6 +31,8 @@ final class Dashboard
         'masked' => 'Mascaradas', 'audit' => 'Só auditadas', 'skipped' => 'Anexos ignorados',
         'blocked' => 'Bloqueios', 'error' => 'Erros de auditoria',
     ];
+
+    public const RESULTS = self::OUTCOMES + ['settings' => 'Configuração'];
 
     public static function severity(string $rule): string
     {
