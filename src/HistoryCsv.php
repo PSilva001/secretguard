@@ -11,7 +11,7 @@ final class HistoryCsv
         global $DB;
         $write = static function (array $fields) use ($stream): void {
             if (fputcsv($stream, $fields, ';', '"', '') === false) {
-                throw new \RuntimeException('CSV indisponível');
+                throw new \RuntimeException('CSV unavailable');
             }
         };
         $write(['utc', 'source', 'rule', 'severity', 'outcome', 'quantity']);

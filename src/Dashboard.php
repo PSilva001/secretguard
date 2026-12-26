@@ -9,38 +9,38 @@ use Glpi\DBAL\QueryExpression;
 final class Dashboard
 {
     public const RULES = [
-        'PASSWORD_ASSIGNMENT' => 'Palavras-passe',
-        'URL_CREDENTIALS' => 'Credenciais em URL',
-        'AWS_SECRET' => 'Chaves secretas AWS',
-        'AWS_KEY' => 'IDs de acesso AWS',
-        'PRIVATE_KEY' => 'Chaves privadas',
-        'GITHUB_TOKEN' => 'Tokens GitHub',
-        'UNSUPPORTED' => 'Formato sem suporte',
-        'TOO_LARGE' => 'Acima do limite',
-        'AUDIT_STARTED' => 'Auditoria temporária ativada',
-        'PROTECT_STARTED' => 'Proteção reativada manualmente',
-        'RIGHTS_SAVED' => 'Acessos por perfil guardados',
-        'POLICY_SAVED' => 'Políticas guardadas',
-        'SCAN_ERROR' => 'Falha de análise',
+        'PASSWORD_ASSIGNMENT' => 'Passwords',
+        'URL_CREDENTIALS' => 'URL credentials',
+        'AWS_SECRET' => 'AWS secret keys',
+        'AWS_KEY' => 'AWS access key IDs',
+        'PRIVATE_KEY' => 'Private keys',
+        'GITHUB_TOKEN' => 'GitHub tokens',
+        'UNSUPPORTED' => 'Unsupported format',
+        'TOO_LARGE' => 'Above size limit',
+        'AUDIT_STARTED' => 'Temporary audit enabled',
+        'PROTECT_STARTED' => 'Protection manually re-enabled',
+        'RIGHTS_SAVED' => 'Profile permissions saved',
+        'POLICY_SAVED' => 'Policies saved',
+        'SCAN_ERROR' => 'Scan failure',
     ];
     public const SOURCES = [
         'SecretGuard' => 'SecretGuard',
-        'Ticket' => 'Ticket', 'ITILFollowup' => 'Acompanhamento', 'Document' => 'Anexo',
-        'TicketTask' => 'Tarefa', 'ITILSolution' => 'Solução', 'NotImportedEmail' => 'Email rejeitado',
+        'Ticket' => 'Ticket', 'ITILFollowup' => 'Followup', 'Document' => 'Attachment',
+        'TicketTask' => 'Task', 'ITILSolution' => 'Solution', 'NotImportedEmail' => 'Rejected email',
     ];
     public const OUTCOMES = [
-        'masked' => 'Mascaradas', 'audit' => 'Só auditadas', 'skipped' => 'Anexos ignorados',
-        'blocked' => 'Bloqueios', 'error' => 'Erros de auditoria',
+        'masked' => 'Masked', 'audit' => 'Audited only', 'skipped' => 'Skipped attachments',
+        'blocked' => 'Blocked', 'error' => 'Audit errors',
     ];
 
-    public const RESULTS = self::OUTCOMES + ['settings' => 'Configuração'];
+    public const RESULTS = self::OUTCOMES + ['settings' => 'Settings'];
 
     public static function severity(string $rule): string
     {
         return match ($rule) {
-            'PRIVATE_KEY', 'AWS_SECRET' => 'Crítica',
-            'GITHUB_TOKEN', 'URL_CREDENTIALS', 'PASSWORD_ASSIGNMENT' => 'Alta',
-            'AWS_KEY' => 'Média',
+            'PRIVATE_KEY', 'AWS_SECRET' => 'Critical',
+            'GITHUB_TOKEN', 'URL_CREDENTIALS', 'PASSWORD_ASSIGNMENT' => 'High',
+            'AWS_KEY' => 'Medium',
             default => '—',
         };
     }

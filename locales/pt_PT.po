@@ -1,0 +1,325 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: SecretGuard 0.4.0\n"
+"PO-Revision-Date: 2026-12-26 23:50+0000\n"
+"Last-Translator: Pedro Silva\n"
+"Language-Team: Portuguese (Portugal)\n"
+"Language: pt_PT\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Overview"
+msgstr "Visão geral"
+
+msgid "Policies"
+msgstr "Políticas"
+
+msgid "History"
+msgstr "Histórico"
+
+msgid "Passwords"
+msgstr "Palavras-passe"
+
+msgid "URL credentials"
+msgstr "Credenciais em URL"
+
+msgid "AWS secret keys"
+msgstr "Chaves secretas AWS"
+
+msgid "AWS access key IDs"
+msgstr "IDs de acesso AWS"
+
+msgid "Private keys"
+msgstr "Chaves privadas"
+
+msgid "GitHub tokens"
+msgstr "Tokens GitHub"
+
+msgid "Unsupported format"
+msgstr "Formato sem suporte"
+
+msgid "Above size limit"
+msgstr "Acima do limite"
+
+msgid "Temporary audit enabled"
+msgstr "Auditoria temporária ativada"
+
+msgid "Protection manually re-enabled"
+msgstr "Proteção reativada manualmente"
+
+msgid "Profile permissions saved"
+msgstr "Acessos por perfil guardados"
+
+msgid "Policies saved"
+msgstr "Políticas guardadas"
+
+msgid "Scan failure"
+msgstr "Falha de análise"
+
+msgid "Followup"
+msgstr "Acompanhamento"
+
+msgid "Attachment"
+msgstr "Anexo"
+
+msgid "Task"
+msgstr "Tarefa"
+
+msgid "Solution"
+msgstr "Solução"
+
+msgid "Rejected email"
+msgstr "Email rejeitado"
+
+msgid "Masked"
+msgstr "Mascaradas"
+
+msgid "Audited only"
+msgstr "Só auditadas"
+
+msgid "Skipped attachments"
+msgstr "Anexos ignorados"
+
+msgid "Blocked"
+msgstr "Bloqueios"
+
+msgid "Audit errors"
+msgstr "Erros de auditoria"
+
+msgid "Settings"
+msgstr "Configuração"
+
+msgid "Critical"
+msgstr "Crítica"
+
+msgid "High"
+msgstr "Alta"
+
+msgid "Medium"
+msgstr "Média"
+
+msgid "15 minutes"
+msgstr "15 minutos"
+
+msgid "1 hour"
+msgstr "1 hora"
+
+msgid "24 hours"
+msgstr "24 horas"
+
+msgid "7 days"
+msgstr "7 dias"
+
+msgid "No deletion"
+msgstr "Sem eliminação"
+
+msgid "30 days"
+msgstr "30 dias"
+
+msgid "90 days"
+msgstr "90 dias"
+
+msgid "180 days"
+msgstr "180 dias"
+
+msgid "365 days"
+msgstr "365 dias"
+
+msgid "Could not save permissions."
+msgstr "Não foi possível guardar os acessos."
+
+msgid "Confirm the risk, the period, and at least one rule in policies."
+msgstr "Confirme o risco, o período e pelo menos uma regra nas políticas."
+
+msgid "Check the settings. Saving was incomplete."
+msgstr "Verifique as definições. A gravação ficou incompleta."
+
+msgid "All time"
+msgstr "Tudo"
+
+msgid "All"
+msgstr "Todos"
+
+msgid "Source"
+msgstr "Origem"
+
+msgid "Outcome"
+msgstr "Resultado"
+
+msgid "Rule or reason"
+msgstr "Regra ou motivo"
+
+msgid "All entities"
+msgstr "Todas as entidades"
+
+msgid "Active entities · only operations with an identified entity"
+msgstr "Entidades ativas · apenas operações com entidade identificada"
+
+msgid "Event history"
+msgstr "Histórico de eventos"
+
+msgid "UTC period"
+msgstr "Período UTC"
+
+msgid "Audit active"
+msgstr "Auditoria ativa"
+
+msgid "Protection active"
+msgstr "Proteção ativa"
+
+msgid "Read-only"
+msgstr "Apenas consulta"
+
+msgid "Audit active until %s UTC."
+msgstr "Auditoria ativa até %s UTC."
+
+msgid "GLPI may store and send credentials in plain text."
+msgstr "O GLPI pode guardar e enviar credenciais em claro."
+
+msgid "Re-enable protection"
+msgstr "Reativar proteção"
+
+msgid "Audit ended at %s UTC. Protection was resumed."
+msgstr "A auditoria terminou em %s UTC. A proteção foi retomada."
+
+msgid "Manage mode"
+msgstr "Gerir modo"
+
+msgid "Duration"
+msgstr "Duração"
+
+msgid "I accept that in audit mode GLPI may store and send credentials in plain text across all entities."
+msgstr "Aceito que em auditoria o GLPI possa guardar e enviar credenciais em claro em todas as entidades."
+
+msgid "Enable audit"
+msgstr "Ativar auditoria"
+
+msgid "operations analyzed · since the counter was installed in the selected period"
+msgstr "operações analisadas · desde a instalação do contador no período selecionado"
+
+msgid "%d/%d active rules · %s · Policies"
+msgstr "%d/%d regras ativas · %s · Políticas"
+
+msgid "Detections per day"
+msgstr "Deteções por dia"
+
+msgid "UTC · includes today"
+msgstr "UTC · inclui hoje"
+
+msgid "%s · %d masked · %d audited only"
+msgstr "%s · %d mascaradas · %d só auditadas"
+
+msgid "No detections in this period."
+msgstr "Sem deteções neste período."
+
+msgid "Distribution by rule"
+msgstr "Distribuição por regra"
+
+msgid "detections"
+msgstr "deteções"
+
+msgid "Other"
+msgstr "Outra"
+
+msgid "No rules triggered."
+msgstr "Sem regras acionadas."
+
+msgid "Export filtered CSV"
+msgstr "Exportar CSV filtrado"
+
+msgid "Events"
+msgstr "Eventos"
+
+msgid "Recent events"
+msgstr "Eventos recentes"
+
+msgid "View history"
+msgstr "Ver histórico"
+
+msgid "Filter"
+msgstr "Filtrar"
+
+msgid "Clear"
+msgstr "Limpar"
+
+msgid "UTC date"
+msgstr "Data UTC"
+
+msgid "Severity"
+msgstr "Gravidade"
+
+msgid "Detections"
+msgstr "Deteções"
+
+msgid "No events for this selection."
+msgstr "Sem eventos para esta seleção."
+
+msgid "Newer"
+msgstr "Mais recentes"
+
+msgid "Older"
+msgstr "Mais antigos"
+
+msgid "A single write attempt can generate multiple detections. Severity is an estimate per rule. CLI historical audits do not feed this dashboard."
+msgstr "Uma tentativa de gravação pode gerar várias deteções. A gravidade é uma estimativa por regra. A auditoria histórica por terminal não alimenta este painel."
+
+msgid "Policies and coverage"
+msgstr "Políticas e cobertura"
+
+msgid "Audit active until %s UTC. GLPI may store credentials in plain text."
+msgstr "Auditoria ativa até %s UTC. O GLPI pode guardar credenciais em claro."
+
+msgid "Active rules"
+msgstr "Regras ativas"
+
+msgid "Select at least one rule. Changes affect new operations across all entities. Historical CLI scans keep all rules enabled."
+msgstr "Seleciona pelo menos uma regra. As alterações afetam novas operações em todas as entidades. A análise histórica no terminal mantém todas as regras."
+
+msgid "Attachment size limit"
+msgstr "Limite por anexo"
+
+msgid "Metadata retention"
+msgstr "Retenção de metadados"
+
+msgid "The SecretguardRetention task permanently deletes events and daily totals older than the chosen period, including today in the UTC count. It does not modify tickets or documents."
+msgstr "A tarefa SecretguardRetention elimina definitivamente eventos e totais diários anteriores ao período escolhido, incluindo hoje na contagem UTC. Não altera tickets ou documentos."
+
+msgid "I confirm retention and accept the risk of leaving data in plain text for disabled rules and skipped attachments."
+msgstr "Confirmo a retenção e aceito o risco de deixar dados em claro nas regras desativadas e nos anexos ignorados."
+
+msgid "Save policies"
+msgstr "Guardar políticas"
+
+msgid "Attachment coverage"
+msgstr "Cobertura dos anexos"
+
+msgid "Comparison by extension. Analysis depends on file size and readability. GLPI upload permissions remain unchanged."
+msgstr "Comparação por extensão. A análise depende do tamanho e do acesso ao ficheiro. As permissões de upload do GLPI mantêm-se."
+
+msgid "Allowed and supported"
+msgstr "Permitidas e suportadas"
+
+msgid "Allowed without analysis"
+msgstr "Permitidas sem análise"
+
+msgid "Supported without explicit upload permission"
+msgstr "Suportadas sem autorização explícita"
+
+msgid "Profile permissions"
+msgstr "Acessos por perfil"
+
+msgid "Permissions apply to the active profile and selected entities. History without an entity is reserved for users who can update GLPI configuration with all entities active. That global access overrides the selection below."
+msgstr "Os acessos aplicam-se ao perfil ativo e às entidades selecionadas. O histórico sem entidade fica reservado a quem pode atualizar a configuração do GLPI com todas as entidades ativas. Esse acesso global prevalece sobre a seleção abaixo."
+
+msgid "No delegation"
+msgstr "Sem delegação"
+
+msgid "View only"
+msgstr "Consulta"
+
+msgid "View and CSV"
+msgstr "Consulta e CSV"
+
+msgid "Save access"
+msgstr "Guardar acesso"

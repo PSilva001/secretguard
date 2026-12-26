@@ -74,9 +74,9 @@ function plugin_secretguard_menu(array $menu): array
         'icon' => 'ti ti-shield-lock',
         'default' => $path,
         'content' => [
-            'overview' => ['title' => 'Visão geral', 'page' => $path, 'icon' => 'ti ti-layout-dashboard'],
-            'policy' => ['title' => 'Políticas', 'page' => $path . '?view=policy', 'icon' => 'ti ti-adjustments'],
-            'history' => ['title' => 'Histórico', 'page' => $path . '?view=history', 'icon' => 'ti ti-history'],
+            'overview' => ['title' => __('Overview', 'secretguard'), 'page' => $path, 'icon' => 'ti ti-layout-dashboard'],
+            'policy' => ['title' => __('Policies', 'secretguard'), 'page' => $path . '?view=policy', 'icon' => 'ti ti-adjustments'],
+            'history' => ['title' => __('History', 'secretguard'), 'page' => $path . '?view=history', 'icon' => 'ti ti-history'],
         ],
     ];
     if (!$access->admin) {

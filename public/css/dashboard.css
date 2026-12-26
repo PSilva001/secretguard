@@ -79,8 +79,8 @@
 .sg-list td:first-child {color:var(--muted)}
 .sg .sg-empty {text-align:center;padding:56px 10px}
 .sg-pill {display:inline-block;font-size:12px;padding:4px 10px;font-weight:600;border-radius:20px}
-.sg .sg-level[data-level="Crítica"]:before {background:#ce3459}
-.sg .sg-level[data-level="Alta"]:before {background:#e48a21}
+.sg .sg-level[data-level="Critical"]:before {background:#ce3459}
+.sg .sg-level[data-level="High"]:before {background:#e48a21}
 [data-bs-theme="dark"] .sg {--paper:var(--tblr-bg-surface,#1e293b);--ink:#edf3ff;--muted:#b5c3d6}
 [data-bs-theme="dark"] .sg :is(.sg-pill,.sg-kpis i,.sg-mode summary) {color:inherit}
 @media(max-width:1250px){

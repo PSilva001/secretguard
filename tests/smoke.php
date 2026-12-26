@@ -35,6 +35,10 @@ namespace Symfony\Component\Console\Output {
 }
 
 namespace {
+if (!function_exists('__')) {
+    function __(string $str, string $domain = 'glpi'): string { return $str; }
+}
+
     use GlpiPlugin\Secretguard\Console\ScanCommand;
     use GlpiPlugin\Secretguard\Access;
     use GlpiPlugin\Secretguard\EntityScope;
@@ -230,18 +234,18 @@ namespace {
         ob_start();
         require $page;
         $html = ob_get_clean();
-        check(str_contains($html, '>42<') && str_contains($html, 'Auditoria ativa') && !str_contains($html, 'FakeValue'), 'dashboard');
+        check(str_contains($html, '>42<') && str_contains($html, 'Audit active') && !str_contains($html, 'FakeValue'), 'dashboard');
         $_GET = ['view' => 'history', 'days' => 'all', 'outcome' => 'audit', 'itemtype' => ['bad']];
         ob_start();
         require $page;
         $list = ob_get_clean();
-        check(str_contains($list, 'Histórico de eventos') && str_contains($list, 'value="audit" selected'), 'history filters');
+        check(str_contains($list, 'Event history') && str_contains($list, 'value="audit" selected'), 'history filters');
         check(!str_contains($list, 'FakeValue') && !str_contains($list, 'bad'), 'history privacy');
         $_GET = ['view' => 'policy'];
         ob_start();
         require $page;
         $settings = ob_get_clean();
-        check(str_contains($settings, 'Permitidas e suportadas (1)') && str_contains($settings, 'pdf'), 'coverage');
+        check(str_contains($settings, 'Allowed and supported (1)') && str_contains($settings, 'pdf'), 'coverage');
         Config::$values = ['mode' => 'audit:' . (time() - 1)];
         $item = new CommonDBTM(['content' => $raw]);
         HookHandler::handlePreWrite($item);

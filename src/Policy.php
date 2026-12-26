@@ -8,9 +8,9 @@ use Config;
 
 final class Policy
 {
-    public const DURATIONS = [900 => '15 minutos', 3600 => '1 hora', 86400 => '24 horas', 604800 => '7 dias'];
+    public const DURATIONS = [900 => '15 minutes', 3600 => '1 hour', 86400 => '24 hours', 604800 => '7 days'];
     public const LIMITS = [512 => '512 KiB', 1024 => '1 MiB', 2048 => '2 MiB'];
-    public const KEEP = [0 => 'Sem eliminação', 30 => '30 dias', 90 => '90 dias', 180 => '180 dias', 365 => '365 dias'];
+    public const KEEP = [0 => 'No deletion', 30 => '30 days', 90 => '90 days', 180 => '180 days', 365 => '365 days'];
     public const RULES = ['PASSWORD_ASSIGNMENT', 'URL_CREDENTIALS', 'AWS_SECRET', 'AWS_KEY', 'PRIVATE_KEY', 'GITHUB_TOKEN'];
 
     public readonly array $disabled;
