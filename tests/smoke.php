@@ -90,7 +90,7 @@ namespace {
         {
             if ($query['FROM'] === Events::TABLE) {
                 if (isset($query['GROUP'])) {
-                    yield ['rule_name' => 'PASSWORD_ASSIGNMENT', 'outcome' => 'audit', 'hits' => 42, 'records' => 1];
+                    yield ['utc_day' => intdiv(time(),86400), 'rule_name' => 'PASSWORD_ASSIGNMENT', 'outcome' => 'audit', 'hits' => 42, 'records' => 1];
                 } else {
                     yield from $this->events;
                 }
@@ -116,6 +116,8 @@ namespace {
     class Session
     {
         public static bool $all = true;
+        public static bool $allowed = true;
+        public static function haveRight($module, $right): bool { return self::$allowed && $module === 'config' && $right === UPDATE; }
         public static function checkRight($module, $right): void { check($module === 'config' && $right === UPDATE, 'permission'); }
         public static function canViewAllEntities(): bool { return self::$all; }
         public static function getNewCSRFToken(): string { return 'token'; }
@@ -135,6 +137,16 @@ namespace {
     $CFG_GLPI = ['root_doc' => ''];
     $DB = new DBmysql();
     plugin_init_secretguard();
+    $css = $PLUGIN_HOOKS['add_css']['secretguard'];
+    check(is_file(dirname(__DIR__) . '/public/' . $css), 'GLPI 11 public CSS route');
+    $menuHook = $PLUGIN_HOOKS['redefine_menus']['secretguard'];
+    check(isset($menuHook([])['secretguard']['content']['history']), 'history menu');
+    Session::$allowed = false;
+    check($menuHook([]) === [], 'unauthorized menu');
+    Session::$allowed = true;
+    Session::$all = false;
+    check($menuHook([]) === [], 'restricted menu');
+    Session::$all = true;
     check(plugin_secretguard_install(), 'install');
     check(is_callable($PLUGIN_HOOKS['pre_item_update']['secretguard']['Document']), 'update hook');
     $dir = sys_get_temp_dir() . '/secretguard-' . bin2hex(random_bytes(6));
@@ -179,6 +191,12 @@ namespace {
         require $page;
         $html = ob_get_clean();
         check(str_contains($html, '>42<') && str_contains($html, 'Auditoria ativa') && !str_contains($html, 'FakeValue'), 'dashboard');
+        $_GET = ['view' => 'history', 'days' => 'all', 'outcome' => 'audit', 'itemtype' => ['bad']];
+        ob_start();
+        require $page;
+        $list = ob_get_clean();
+        check(str_contains($list, 'Histórico de eventos') && str_contains($list, 'value="audit" selected'), 'history filters');
+        check(!str_contains($list, 'FakeValue') && !str_contains($list, 'bad'), 'history privacy');
         $beforeDb = serialize([$DB->events, $DB->ddl, Config::$values]);
         $scan = new ReflectionMethod(ScanCommand::class, 'execute');
         $out = new OutputInterface();

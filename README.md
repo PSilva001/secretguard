@@ -1,6 +1,6 @@
 # SecretGuard for GLPI 11
 
-**0.3.1 · beta for GLPI 11** — local detection, masking and a metadata-only dashboard.
+**0.4.0 · development build for GLPI 11** — local detection, masking and a metadata-only dashboard.
 
 ## Deployment and operating modes
 
@@ -12,7 +12,7 @@ rights and all entities active. Changes apply to the entire instance.
 - **Proteção** (default) masks recognized values before supported writes. Detection does not rotate credentials.
 - **Auditoria** requires explicit acknowledgement. Original text and files remain unchanged, including on scan errors.
   GLPI may store or send plaintext credentials. Use only in a controlled environment and reactivate protection afterwards.
-- The dashboard reports 30-day totals and a paginated, all-time event list. Each event stores a numeric event ID,
+- Open SecretGuard → Visão geral or Histórico in the sidebar. Periods cover 7, 30 or 90 UTC calendar days including today. History also supports all dates. Cards and rule names open filtered history. The trend and percentages include masked and audit-only detections. Severity estimates are based solely on rule type. Skips, blocks and errors count events, not detections. Each event stores a numeric event ID,
   UTC timestamp, object type, outcome, rule or reason and count. No user ID, ticket ID, title, path or content.
   One row per rule per pre-write attempt, so counts do not prove successful saves or unique incidents.
   No events for clean scans. No automatic expiry. Logging errors go to the GLPI error log without undoing masking.
@@ -72,7 +72,7 @@ eligible uploads are blocked in protection mode. Replacements are checked in bot
 
 ## Installation
 
-Download [the packaged beta](https://github.com/PSilva001/secretguard/releases/tag/v0.3.1) and verify SHA256SUMS.
+For the previous version, download [the packaged beta](https://github.com/PSilva001/secretguard/releases/tag/v0.3.1) and verify SHA256SUMS.
 Use the named ZIP or TAR.GZ asset for the included production autoloader. The interface is currently in Portuguese.
 
 

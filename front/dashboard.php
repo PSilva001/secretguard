@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Glpi\DBAL\QueryExpression;
 use GlpiPlugin\Secretguard\Events;
+use GlpiPlugin\Secretguard\Dashboard;
 
 if (!defined('GLPI_ROOT')) {
     exit;
@@ -30,112 +31,218 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $audit = Events::auditing();
-$labels = [
-    'masked' => 'Mascaradas',
-    'audit' => 'Só auditadas',
-    'skipped' => 'Anexos ignorados',
-    'blocked' => 'Bloqueios',
-    'error' => 'Erros de auditoria',
+$history = ($_GET['view'] ?? '') === 'history';
+$days = Dashboard::period($_GET['days'] ?? null, $history);
+$today = intdiv(time(), 86400);
+$where = Dashboard::window($today, $days);
+$periods = [7 => '7 dias', 30 => '30 dias', 90 => '90 dias'];
+$params = ['view' => $history ? 'history' : 'overview', 'days' => $days ?: 'all'];
+$link = static fn(array $args): string => htmlescape($url . '?' . http_build_query($args));
+$filters = [
+    'itemtype' => ['Origem', Dashboard::SOURCES],
+    'outcome' => ['Resultado', Dashboard::OUTCOMES],
+    'rule_name' => ['Regra ou motivo', Dashboard::RULES],
 ];
-$totals = array_fill_keys(array_keys($labels), 0);
-$rules = [];
-foreach ($DB->request([
-    'SELECT' => ['outcome', 'rule_name', 'SUM' => 'quantity AS hits', 'COUNT' => 'id AS records'],
-    'FROM' => Events::TABLE,
-    'WHERE' => ['created_at' => ['>=', new QueryExpression('FROM_UNIXTIME(UNIX_TIMESTAMP() - 2592000)')]],
-    'GROUP' => ['outcome', 'rule_name'],
-]) as $row) {
-    $outcome = $row['outcome'];
-    if (in_array($outcome, ['masked', 'audit'], true)) {
-        $totals[$outcome] += (int) $row['hits'];
-        $rule = $row['rule_name'];
-        $rules[$rule] = ($rules[$rule] ?? 0) + (int) $row['hits'];
-    } elseif (isset($labels[$outcome])) {
-        $totals[$outcome] += (int) $row['records'];
+if ($history) {
+    $periods['all'] = 'Tudo';
+    foreach ($filters as $key => [, $options]) {
+        $value = $_GET[$key] ?? null;
+        if (is_string($value) && isset($options[$value])) {
+            $params[$key] = $value;
+            $where[] = [$key => $value];
+        }
     }
+} else {
+    $rows = $DB->request([
+        'SELECT' => ['outcome', 'rule_name', 'SUM' => 'quantity AS hits', 'COUNT' => 'id AS records',
+            new QueryExpression('FLOOR(UNIX_TIMESTAMP(`created_at`) / 86400)', 'utc_day')],
+        'FROM' => Events::TABLE,
+        'WHERE' => $where,
+        'GROUP' => ['utc_day', 'outcome', 'rule_name'],
+    ]);
+    [$totals, $series, $rules] = Dashboard::summary($rows, $today, $days);
+    $total = array_sum($rules);
+    $peak = max(array_map('array_sum', $series));
 }
-arsort($rules);
-$before = max(0, (int) ($_GET['before'] ?? 0));
+$before = $history ? max(0, (int) ($_GET['before'] ?? 0)) : 0;
+if ($before) {
+    $where[] = ['id' => ['<', $before]];
+}
+$limit = $history ? 25 : 6;
 $query = [
     'SELECT' => ['id', 'itemtype', 'outcome', 'rule_name', 'quantity',
         new QueryExpression('UNIX_TIMESTAMP(`created_at`)', 'event_epoch')],
-    'FROM' => Events::TABLE,
-    'ORDER' => 'id DESC',
-    'LIMIT' => 26,
+    'FROM' => Events::TABLE, 'ORDER' => 'id DESC', 'LIMIT' => $limit + 1,
 ];
-if ($before) {
-    $query['WHERE'] = ['id' => ['<', $before]];
+if ($where) {
+    $query['WHERE'] = $where;
 }
 $events = iterator_to_array($DB->request($query), false);
-$more = count($events) > 25;
+$more = count($events) > $limit;
 if ($more) {
     array_pop($events);
 }
-Html::header('SecretGuard', $url, 'config', 'plugin');
+$icons = ['masked' => 'shield-check', 'audit' => 'eye', 'skipped' => 'file-off',
+    'blocked' => 'ban', 'error' => 'alert-triangle'];
+$palette = ['#2863dc', '#099e89', '#8861cd', '#e89a2e', '#e25476', '#408fab'];
+Html::header('SecretGuard', $url, 'secretguard', $params['view']);
 ?>
-<div class="container-xl py-3">
-    <div class="page-pretitle">Todas as entidades · últimos 30 dias</div>
-    <h1 class="page-title mb-3">SecretGuard</h1>
-    <form class="card card-body mb-3" method="post" action="<?= htmlescape($url) ?>">
-        <input type="hidden" name="_glpi_csrf_token" value="<?= htmlescape(Session::getNewCSRFToken()) ?>">
-        <input type="hidden" name="mode" value="<?= $audit ? 'protect' : 'audit' ?>">
-        <?php if ($audit): ?>
-            <div class="alert alert-warning">Auditoria ativa. O GLPI pode guardar e enviar credenciais em claro.</div>
-            <div><button class="btn btn-primary">Reativar proteção</button></div>
-        <?php else: ?>
-            <h2 class="card-title text-success">Proteção ativa</h2>
-            <label class="form-check">
-                <input class="form-check-input" type="checkbox" required name="ack" value="1">
-                Ao ativar a auditoria, aceito que o GLPI possa guardar e enviar credenciais em claro em todas as entidades.
-            </label>
-            <div><button class="btn btn-outline-warning">Ativar auditoria</button></div>
-        <?php endif ?>
-    </form>
-    <div class="row g-2 mb-3">
-        <?php foreach ($labels as $key => $label): ?>
-            <div class="col-6 col-lg"><div class="card card-body">
-                <div class="subheader"><?= $label ?></div>
-                <div class="h1 mb-0"><?= $totals[$key] ?></div>
-            </div></div>
-        <?php endforeach ?>
-    </div>
-    <?php if ($rules): ?>
-        <div class="card card-body mb-3">
-            <h2 class="card-title">Deteções por regra</h2>
-            <?php foreach ($rules as $rule => $count): ?>
-                <div class="d-flex justify-content-between">
-                    <span><?= htmlescape($rule) ?></span><strong><?= $count ?></strong>
-                </div>
-                <progress class="w-100 mb-2" value="<?= $count ?>" max="<?= max($rules) ?>"></progress>
+<div class="sg">
+    <div class="sg-head">
+        <div>
+            <div class="sg-sub">SecretGuard · <?= htmlescape(PLUGIN_SECRETGUARD_VERSION) ?> · Todas as entidades</div>
+            <h1><?= $history ? 'Histórico de eventos' : 'Visão geral' ?></h1>
+        </div>
+        <nav class="sg-range" aria-label="Período UTC">
+            <?php foreach ($periods as $key => $label): ?>
+                <a href="<?= $link(['days' => $key] + $params) ?>" <?= $params['days'] === $key ? 'aria-current="page"' : '' ?>><?= $label ?></a>
             <?php endforeach ?>
+        </nav>
+    </div>
+    <?php if ($audit): ?>
+        <form class="sg-panel sg-row sg-alert" method="post" action="<?= htmlescape($url) ?>">
+            <input type="hidden" name="_glpi_csrf_token" value="<?= htmlescape(Session::getNewCSRFToken()) ?>">
+            <input type="hidden" name="mode" value="protect">
+            <span><strong>Auditoria ativa.</strong> O GLPI pode guardar e enviar credenciais em claro.</span>
+            <button class="btn btn-warning">Reativar proteção</button>
+        </form>
+    <?php else: ?>
+        <details class="sg-panel sg-mode">
+            <summary><i class="ti ti-shield-check"></i> Proteção ativa <span>Gerir modo <i class="ti ti-chevron-down"></i></span></summary>
+            <form method="post" action="<?= htmlescape($url) ?>">
+                <input type="hidden" name="_glpi_csrf_token" value="<?= htmlescape(Session::getNewCSRFToken()) ?>">
+                <input type="hidden" name="mode" value="audit">
+                <label><input type="checkbox" required name="ack" value="1">
+                    Aceito que em auditoria o GLPI possa guardar e enviar credenciais em claro em todas as entidades.</label>
+                <button class="btn btn-outline-warning">Ativar auditoria</button>
+            </form>
+        </details>
+    <?php endif ?>
+    <?php if (!$history): ?>
+        <div class="sg-kpis">
+        <?php foreach (Dashboard::OUTCOMES as $key => $label): ?>
+            <a class="sg-panel sg-<?= $key ?>" href="<?= $link(['view' => 'history', 'outcome' => $key, 'days' => $days]) ?>">
+                <i class="ti ti-<?= $icons[$key] ?>"></i>
+                <span><?= $label ?></span>
+                <strong><?= $totals[$key] ?></strong>
+            </a>
+        <?php endforeach ?>
+        </div>
+        <div class="sg-charts">
+            <section class="sg-panel">
+                <div class="sg-row"><h2>Deteções por dia</h2><small>UTC · inclui hoje</small></div>
+                <div class="sg-legend"><span>Mascaradas</span><span>Só auditadas</span></div>
+                <?php if ($total): ?>
+                    <div class="sg-plot">
+                        <div class="sg-axis"><span><?= $peak ?></span><span>0</span></div>
+                        <div class="sg-bars">
+                        <?php foreach ($series as $day => $values):
+                            $date = gmdate('d/m/Y', $day * 86400);
+                            $hint = sprintf('%s · %d mascaradas · %d só auditadas', $date, $values['masked'], $values['audit']);
+                            ?>
+                            <svg viewBox="0 0 10 100" preserveAspectRatio="none" role="img" aria-label="<?= $hint ?>">
+                                <title><?= $hint ?></title>
+                                <rect width="10" y="<?= 100 - 100 * array_sum($values) / $peak ?>" height="<?= 100 * $values['audit'] / $peak ?>" fill="#e89a2e"/>
+                                <rect width="10" y="<?= 100 - 100 * $values['masked'] / $peak ?>" height="<?= 100 * $values['masked'] / $peak ?>" fill="#2863dc"/>
+                            </svg>
+                        <?php endforeach ?>
+                        </div>
+                    </div>
+                    <div class="sg-dates">
+                        <?php for ($j = 0; $j <= 4; $j++): ?>
+                            <span><?= gmdate('d/m', (int) ($today - round(($days - 1) * (4 - $j) / 4)) * 86400) ?></span>
+                        <?php endfor ?>
+                    </div>
+                <?php else: ?>
+                    <p class="sg-empty">Sem deteções neste período.</p>
+                <?php endif ?>
+            </section>
+            <section class="sg-panel">
+                <h2>Distribuição por regra</h2>
+                <?php if ($total): ?>
+                    <div class="sg-dist">
+                        <div class="sg-ring">
+                            <svg viewBox="0 0 120 120" aria-hidden="true">
+                            <?php $offset = 0; $i = 0; foreach ($rules as $count):
+                                $pct = 100 * $count / $total; ?>
+                                <circle cx="60" cy="60" r="52" pathLength="100" fill="none" stroke-width="12"
+                                    stroke="<?= $palette[$i++ % 6] ?>" stroke-dasharray="<?= $pct ?> 100"
+                                    stroke-dashoffset="<?= -$offset ?>" transform="rotate(-90 60 60)"/>
+                            <?php $offset += $pct; endforeach ?>
+                            </svg>
+                            <div><strong><?= $total ?></strong>deteções</div>
+                        </div>
+                        <div class="sg-rules">
+                        <?php $i = 0; foreach ($rules as $rule => $count): ?>
+                            <a href="<?= $link(['view' => 'history', 'days' => $days, 'rule_name' => $rule]) ?>">
+                                <svg width="10" height="10"><circle cx="5" cy="5" r="5" fill="<?= $palette[$i++ % 6] ?>"/></svg>
+                                <span><?= htmlescape(Dashboard::RULES[$rule] ?? 'Outra') ?></span>
+                                <b><?= $count ?></b><small><?= number_format(100 * $count / $total, 1, ',', '') ?>%</small>
+                            </a>
+                        <?php endforeach ?>
+                        </div>
+                    </div>
+                <?php else: ?><p class="sg-empty">Sem regras acionadas.</p><?php endif ?>
+            </section>
         </div>
     <?php endif ?>
-    <div class="card">
-        <div class="card-body">
-            <h2 class="card-title">Histórico de eventos · todo o período</h2>
-            As contagens referem-se a tentativas antes da gravação. Uma operação pode gerar várias deteções.
+    <section class="sg-panel sg-list">
+        <div class="sg-row">
+            <h2><?= $history ? 'Eventos' : 'Eventos recentes' ?></h2>
+            <a href="<?= $link(['view' => $history ? 'overview' : 'history', 'days' => $days ?: 30]) ?>">
+                <?= $history ? 'Visão geral' : 'Ver histórico' ?> <i class="ti ti-arrow-right"></i>
+            </a>
         </div>
-        <div class="table-responsive"><table class="table table-vcenter">
-            <thead><tr><th>Data UTC</th><th>Origem</th><th>Regra ou motivo</th><th>Resultado</th><th>Deteções</th></tr></thead>
-            <tbody>
-            <?php if (!$events): ?>
-                <tr><td colspan="5">Sem eventos nesta página. A análise histórica por terminal não alimenta este painel.</td></tr>
-            <?php endif ?>
-            <?php foreach ($events as $event): ?>
-                <tr>
-                    <td><?= gmdate('Y-m-d H:i:s', (int) $event['event_epoch']) ?></td>
-                    <td><?= htmlescape($event['itemtype']) ?></td>
-                    <td><?= htmlescape($event['rule_name']) ?></td>
-                    <td><?= $labels[$event['outcome']] ?? '—' ?></td>
-                    <td><?= (int) $event['quantity'] ?></td>
-                </tr>
-            <?php endforeach ?>
-            </tbody>
-        </table></div>
-        <div class="card-footer d-flex gap-3">
-            <?php if ($before): ?><a href="<?= htmlescape($url) ?>">Mais recentes</a><?php endif ?>
-            <?php if ($more): ?><a href="<?= htmlescape($url) ?>?before=<?= (int) end($events)['id'] ?>">Mais antigos</a><?php endif ?>
+        <?php if ($history): ?>
+            <form method="get" class="sg-filter" action="<?= htmlescape($url) ?>">
+                <input type="hidden" name="view" value="history">
+                <input type="hidden" name="days" value="<?= $params['days'] ?>">
+                <?php foreach ($filters as $key => [$title, $options]): ?>
+                    <label><?= $title ?>
+                        <select name="<?= $key ?>" class="form-select">
+                            <option value="">Todos</option>
+                            <?php foreach ($options as $value => $name): ?>
+                                <option value="<?= $value ?>" <?= ($params[$key] ?? '') === $value ? 'selected' : '' ?>><?= $name ?></option>
+                            <?php endforeach ?>
+                        </select>
+                    </label>
+                <?php endforeach ?>
+                <button class="btn btn-primary">Filtrar</button>
+                <a class="btn" href="<?= $link(['view' => 'history', 'days' => $params['days']]) ?>">Limpar</a>
+            </form>
+        <?php endif ?>
+        <div class="table-responsive">
+            <table class="table table-vcenter">
+                <thead><tr><th>Data UTC</th><th>Origem</th><th>Regra ou motivo</th><th>Gravidade</th><th>Resultado</th><th>Deteções</th></tr></thead>
+                <tbody>
+                <?php if (!$events): ?>
+                    <tr><td colspan="6" class="sg-empty">Sem eventos para esta seleção.</td></tr>
+                <?php endif ?>
+                <?php foreach ($events as $event):
+                    $rule = $event['rule_name'];
+                    $severity = Dashboard::severity($rule);
+                    $result = isset($icons[$event['outcome']]) ? $event['outcome'] : 'unknown';
+                    ?>
+                    <tr>
+                        <td><?= gmdate('d/m/Y H:i:s', (int) $event['event_epoch']) ?></td>
+                        <td><?= Dashboard::SOURCES[$event['itemtype']] ?? 'Outro' ?></td>
+                        <td title="<?= htmlescape($rule) ?>"><?= Dashboard::RULES[$rule] ?? 'Outra' ?></td>
+                        <td><span class="sg-level" data-level="<?= $severity ?>"><?= $severity ?></span></td>
+                        <td><span class="sg-pill sg-<?= $result ?>"><?= Dashboard::OUTCOMES[$result] ?? '—' ?></span></td>
+                        <td><?= (int) $event['quantity'] ?></td>
+                    </tr>
+                <?php endforeach ?>
+                </tbody>
+            </table>
         </div>
-    </div>
+        <?php if ($history): ?>
+            <div class="sg-row">
+                <?php if ($before): ?><a href="<?= $link($params) ?>">Mais recentes</a><?php endif ?>
+                <?php if ($more): ?><a href="<?= $link($params + ['before' => (int) end($events)['id']]) ?>">Mais antigos</a><?php endif ?>
+            </div>
+        <?php endif ?>
+    </section>
+    <small>Uma tentativa de gravação pode gerar várias deteções. A gravidade é uma estimativa por regra.
+        A auditoria histórica por terminal não alimenta este painel.</small>
 </div>
 <?php Html::footer(); ?>
