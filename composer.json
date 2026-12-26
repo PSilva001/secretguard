@@ -1,0 +1,21 @@
+{
+    "name": "psilva001/secretguard",
+    "description": "Technical secret detection and redaction engine for GLPI 11",
+    "type": "project",
+    "require": {
+        "php": ">=8.2"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "GlpiPlugin\\Secretguard\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "GlpiPlugin\\Secretguard\\Tests\\": "tests/"
+        }
+    }
+}
