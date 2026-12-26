@@ -23,3 +23,5 @@ jobs:
         run: composer install --prefer-dist --no-progress
       - name: Run PHPUnit
         run: ./vendor/bin/phpunit
+      - name: Check hook, dashboard and historical command contracts
+        run: php tests/smoke.php

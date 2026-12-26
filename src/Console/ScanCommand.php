@@ -202,20 +202,20 @@ final class ScanCommand extends AbstractCommand
 
                         try {
                             $normalized = $this->normalizeEncodedHtml($raw);
-                            $result = $redactor->scanAndRedact($normalized);
+                            $matches = $redactor->scanAndRedact($normalized)->matches;
                             unset($normalized);
                         } catch (Throwable) {
                             $ignored['error']++;
                             continue;
                         }
 
-                        if (!$result->hasMatches()) {
+                        if ($matches === []) {
                             continue;
                         }
 
                         $affectedIds[$type . ':' . $id] = true;
 
-                        foreach ($result->matches as $rule => $count) {
+                        foreach ($matches as $rule => $count) {
                             $countInt = (int) $count;
                             if ($countInt <= 0) {
                                 continue;
@@ -336,20 +336,20 @@ final class ScanCommand extends AbstractCommand
                 try {
                     $normalized = $this->normalizeEncodedHtml($content);
                     unset($content);
-                    $result = $redactor->scanAndRedact($normalized);
+                    $matches = $redactor->scanAndRedact($normalized)->matches;
                     unset($normalized);
                 } catch (Throwable) {
                     $ignored['error']++;
                     continue;
                 }
 
-                if (!$result->hasMatches()) {
+                if ($matches === []) {
                     continue;
                 }
 
                 $affectedIds['Document:' . $id] = true;
 
-                foreach ($result->matches as $rule => $count) {
+                foreach ($matches as $rule => $count) {
                     $countInt = (int) $count;
                     if ($countInt <= 0) {
                         continue;
@@ -393,7 +393,7 @@ final class ScanCommand extends AbstractCommand
             $ignored['missing'],
             $ignored['error']
         );
-        $summaryLines[] = '- origens não analisadas: nenhuma';
+        $summaryLines[] = array_sum($ignored) > 0 ? '- análise incompleta' : '- análise completa';
 
         if ($format === 'csv') {
             $csvLines = ['tipo;id;campo;regra;quantidade;data'];
@@ -408,9 +408,13 @@ final class ScanCommand extends AbstractCommand
                     $output->writeln('<error>Failed to create output file.</error>');
                     return self::EXIT_ERROR;
                 }
-                fwrite($handle, $csvPayload . "\n");
-                fclose($handle);
-                $output->writeln('CSV escrito em: ' . $outputPath);
+                $written = @fwrite($handle, $csvPayload . "\n");
+                $closed = @fclose($handle);
+                if (!$closed || $written !== strlen($csvPayload) + 1) {
+                    $output->writeln('<error>Failed to write complete CSV.</error>');
+                    return self::EXIT_ERROR;
+                }
+                $output->writeln('CSV criado.');
             } else {
                 $output->writeln($csvPayload);
             }
@@ -429,7 +433,7 @@ final class ScanCommand extends AbstractCommand
             }
         }
 
-        if ($ignored['error'] > 0 || $ignored['missing'] > 0 || $ignored['unreadable'] > 0) {
+        if (array_sum($ignored) > 0) {
             return self::EXIT_INCOMPLETE;
         }
 

@@ -13,6 +13,15 @@ final class RedactorTest extends TestCase
         $gh = 'ghp_' . str_repeat('a1B2', 9);
         $p = '[REDACTED:PASSWORD]';
         return [
+            'json' => ['{"password":"Demo9876"}', '{"password":"[REDACTED:PASSWORD]"}'],
+            'json escaped' => ['{"db_password":"ab\"cd"}', '{"db_password":"[REDACTED:PASSWORD]"}'],
+            'xml' => ['<password>Demo9876</password>', "<password>{$p}</password>"],
+            'xml cdata' => ['<pwd><![CDATA[a>b]]></pwd>', "<pwd>{$p}</pwd>"],
+            'pt' => ['palavra-passe: Demo9876', "palavra-passe: {$p}"],
+            'aws secret' => ['AWS_SECRET_ACCESS_KEY=Demo9876', 'AWS_SECRET_ACCESS_KEY=[REDACTED:AWS_SECRET]'],
+            'fraqueza' => ['password=123456', "password={$p}"],
+            'inline' => ['<b>password:</b> Demo9876', "<b>password:</b> {$p}"],
+            'prosa' => ['Password: expired yesterday', null],
             'entidade' => ['password=Tr0ub4dor&amp;3', "password={$p}"],
             'ponto e vírgula interno' => ['password=ab;cd99', "password={$p}"],
             'connection string' => ['Password=Abc12345;Database=glpi', "Password={$p};Database=glpi"],

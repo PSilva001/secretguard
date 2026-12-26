@@ -28,138 +28,128 @@ final class HookHandler
 
     public static function handlePreWrite(CommonDBTM $item): void
     {
-        if (!is_array($item->input)) {
-            return;
-        }
-
         $type = $item->getType();
         $fields = self::FIELDS_BY_TYPE[$type] ?? [];
-        if ($fields === []) {
+        if (!is_array($item->input) || !$fields) {
             return;
         }
 
-        $redactor = new Redactor();
-
+        $audit = false;
         try {
-            $totalMatches = 0;
+            $audit = Events::auditing();
+            $redactor = new Redactor();
+            $counts = [];
             foreach ($fields as $field) {
-                if (!isset($item->input[$field]) || !is_string($item->input[$field]) || $item->input[$field] === '') {
+                $raw = $item->input[$field] ?? null;
+                if (!is_string($raw) || $raw === '') {
                     continue;
                 }
-
-                $raw = $item->input[$field];
-                $wasEncoded = Sanitizer::isHtmlEncoded($raw);
-                $decoded = $wasEncoded ? Sanitizer::decodeHtmlSpecialChars($raw) : $raw;
-
-                $result = $redactor->scanAndRedact($decoded);
-                if ($result->hasMatches()) {
-                    $item->input[$field] = $wasEncoded
-                        ? Sanitizer::encodeHtmlSpecialChars($result->content)
-                        : $result->content;
-                    $totalMatches += $result->totalMatches();
+                $encoded = Sanitizer::isHtmlEncoded($raw);
+                $result = $redactor->scanAndRedact($encoded ? Sanitizer::decodeHtmlSpecialChars($raw) : $raw);
+                if (!$audit && $result->hasMatches()) {
+                    $item->input[$field] = $encoded
+                        ? Sanitizer::encodeHtmlSpecialChars($result->content) : $result->content;
+                }
+                foreach ($result->matches as $rule => $quantity) {
+                    $counts[$rule] = ($counts[$rule] ?? 0) + $quantity;
                 }
             }
-
-            if ($totalMatches > 0 && !isCommandLine()) {
-                Session::addMessageAfterRedirect(
-                    sprintf('SecretGuard: %d segredo(s) técnico(s) mascarado(s) automaticamente.', $totalMatches),
-                    false,
-                    WARNING
-                );
-            }
-        } catch (\Throwable $e) {
-            self::failClosed($item, $type, $e);
+            self::report($type, $audit, $counts);
+        } catch (\Throwable) {
+            self::failure($item, $type, $audit);
         }
     }
 
-    public static function handleDocumentPreAdd(CommonDBTM $item): void
+    public static function handleDocument(CommonDBTM $item): void
     {
         if (!is_array($item->input)) {
             return;
         }
-
-        $candidates = [];
-        if (isset($item->input['_filename'])) {
-            $candidates = is_array($item->input['_filename'])
-                ? $item->input['_filename']
-                : [$item->input['_filename']];
-        }
-        if (isset($item->input['upload_file']) && is_string($item->input['upload_file']) && $item->input['upload_file'] !== '') {
-            $candidates[] = $item->input['upload_file'];
-        }
-
-        if ($candidates === []) {
-            return;
-        }
-
-        $redactor = new Redactor();
-
+        $audit = false;
         try {
-            $totalMatches = 0;
-
-            foreach (array_unique($candidates) as $rawName) {
-                if (!is_string($rawName) || $rawName === '') {
-                    continue;
+            // Follow Document::prepareInputForAdd/Update, one file per document.
+            if (!empty($item->input['_filename'])) {
+                $names = (array) $item->input['_filename'];
+                $name = reset($names);
+                $dir = GLPI_TMP_DIR;
+            } elseif (!empty($item->input['upload_file'])) {
+                $name = $item->input['upload_file'];
+                $dir = GLPI_UPLOAD_DIR;
+            } else {
+                return;
+            }
+            $audit = Events::auditing();
+            if (!is_string($name) || $name === '' || basename($name) !== $name || str_contains($name, '\\')) {
+                throw new \RuntimeException();
+            }
+            if (!in_array(strtolower(pathinfo($name, PATHINFO_EXTENSION)), self::TEXT_EXTENSIONS, true)) {
+                Events::record('Document', 'skipped', ['UNSUPPORTED' => 0]);
+                return;
+            }
+            $path = $dir . DIRECTORY_SEPARATOR . $name;
+            if (is_link($path) || !is_file($path)) {
+                throw new \RuntimeException();
+            }
+            $file = @fopen($path, $audit ? 'rb' : 'r+b');
+            if (!$file) {
+                throw new \RuntimeException();
+            }
+            try {
+                if (!flock($file, $audit ? LOCK_SH : LOCK_EX)) {
+                    throw new \RuntimeException();
                 }
-
-                $safeName = basename($rawName);
-                $ext = strtolower(pathinfo($safeName, PATHINFO_EXTENSION));
-                if (!in_array($ext, self::TEXT_EXTENSIONS, true)) {
-                    continue;
+                $size = fstat($file)['size'] ?? null;
+                if ($size === null) {
+                    throw new \RuntimeException();
                 }
-
-                $path = rtrim(GLPI_TMP_DIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $safeName;
-                if (!is_file($path) || !is_readable($path)) {
-                    continue;
+                if ($size > self::MAX_DOCUMENT_BYTES) {
+                    Events::record('Document', 'skipped', ['TOO_LARGE' => 0]);
+                    return;
                 }
-
-                $size = filesize($path);
-                if ($size === false || $size === 0 || $size > self::MAX_DOCUMENT_BYTES) {
-                    continue;
+                $content = stream_get_contents($file, self::MAX_DOCUMENT_BYTES + 1);
+                if ($content === false || strlen($content) !== $size || str_contains($content, "\0")) {
+                    throw new \RuntimeException();
                 }
-
-                $content = file_get_contents($path);
-                if ($content === false) {
-                    throw new \RuntimeException(sprintf('Não foi possível ler o ficheiro temporário %s.', $safeName));
-                }
-
-                $result = $redactor->scanAndRedact($content);
-                if ($result->hasMatches()) {
-                    $written = file_put_contents($path, $result->content, LOCK_EX);
-                    if ($written === false) {
-                        throw new \RuntimeException(sprintf('Não foi possível reescrever o ficheiro temporário %s.', $safeName));
+                $result = (new Redactor())->scanAndRedact($content);
+                if (!$audit && $result->hasMatches()) {
+                    $length = strlen($result->content);
+                    if (!rewind($file) || fwrite($file, $result->content) !== $length
+                        || !ftruncate($file, $length) || !fflush($file)) {
+                        throw new \RuntimeException();
                     }
-                    $totalMatches += $result->totalMatches();
                 }
+            } finally {
+                fclose($file);
             }
-
-            if ($totalMatches > 0 && !isCommandLine()) {
-                Session::addMessageAfterRedirect(
-                    sprintf('SecretGuard: %d segredo(s) técnico(s) mascarado(s) no anexo.', $totalMatches),
-                    false,
-                    WARNING
-                );
-            }
-        } catch (\Throwable $e) {
-            self::failClosed($item, 'Document', $e);
+            self::report('Document', $audit, $result->matches);
+        } catch (\Throwable) {
+            self::failure($item, 'Document', $audit);
         }
     }
 
-    private static function failClosed(CommonDBTM $item, string $type, \Throwable $e): void
+    private static function report(string $type, bool $audit, array $counts): void
     {
-        $item->input = false;
+        if (!$counts) {
+            return;
+        }
+        Events::record($type, $audit ? 'audit' : 'masked', $counts);
+        if (!$audit && !isCommandLine()) {
+            Session::addMessageAfterRedirect(sprintf(
+                'SecretGuard · %d possíveis segredos mascarados. Substitua as credenciais expostas.',
+                array_sum($counts)
+            ), false, WARNING);
+        }
+    }
 
-        Toolbox::logInFile(
-            'php-errors',
-            sprintf("[SecretGuard] Gravação bloqueada em %s: %s\n", $type, $e->getMessage())
-        );
-
-        if (!isCommandLine()) {
-            Session::addMessageAfterRedirect(
-                'SecretGuard: erro ao analisar o conteúdo. A gravação foi bloqueada por segurança.',
-                false,
-                ERROR
-            );
+    private static function failure(CommonDBTM $item, string $type, bool $audit): void
+    {
+        if (!$audit) {
+            $item->input = false;
+        }
+        Events::record($type, $audit ? 'error' : 'blocked', ['SCAN_ERROR' => 0]);
+        Toolbox::logInFile('php-errors', "[SecretGuard] Scan failed.\n");
+        if (!$audit && !isCommandLine()) {
+            Session::addMessageAfterRedirect('SecretGuard · Análise falhou. Gravação bloqueada.', false, ERROR);
         }
     }
 }

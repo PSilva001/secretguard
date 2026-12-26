@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use GlpiPlugin\Secretguard\HookHandler;
 
-define('PLUGIN_SECRETGUARD_VERSION', '0.1.0');
+define('PLUGIN_SECRETGUARD_VERSION', '0.3.0');
 define('PLUGIN_SECRETGUARD_MIN_GLPI', '11.0.0');
 define('PLUGIN_SECRETGUARD_MAX_GLPI', '11.99.99');
 
@@ -25,7 +25,9 @@ function plugin_init_secretguard(): void
         $PLUGIN_HOOKS['pre_item_update']['secretguard'][$itemtype] = $textHandler;
     }
 
-    $PLUGIN_HOOKS['pre_item_add']['secretguard']['Document'] = [HookHandler::class, 'handleDocumentPreAdd'];
+    $PLUGIN_HOOKS['pre_item_add']['secretguard']['Document'] = [HookHandler::class, 'handleDocument'];
+    $PLUGIN_HOOKS['pre_item_update']['secretguard']['Document'] = [HookHandler::class, 'handleDocument'];
+    $PLUGIN_HOOKS['config_page']['secretguard'] = 'front/dashboard.php';
 }
 
 function plugin_version_secretguard(): array
@@ -35,7 +37,7 @@ function plugin_version_secretguard(): array
         'version'      => PLUGIN_SECRETGUARD_VERSION,
         'author'       => 'Pedro Silva',
         'license'      => 'GPLv3+',
-        'homepage'     => 'https://github.com/PSilva001',
+        'homepage'     => 'https://github.com/PSilva001/secretguard',
         'requirements' => [
             'glpi' => [
                 'min' => PLUGIN_SECRETGUARD_MIN_GLPI,

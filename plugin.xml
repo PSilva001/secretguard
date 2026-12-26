@@ -6,11 +6,11 @@
     <logo>https://raw.githubusercontent.com/PSilva001/secretguard/main/logo.png</logo>
     <description>
         <short>
-            <en>Automatic detection and redaction of technical secrets in GLPI 11 tickets, follow-ups, tasks, solutions, and text attachments.</en>
-            <pt>Deteção e mascaramento automático de segredos técnicos em tickets, acompanhamentos, tarefas, soluções e anexos de texto no GLPI 11.</pt>
+            <en>Configurable detection and redaction of technical secrets in GLPI 11 tickets, follow-ups, tasks, solutions, and text attachments.</en>
+            <pt>Deteção e mascaramento configurável de segredos técnicos em tickets, acompanhamentos, tarefas, soluções e anexos de texto no GLPI 11.</pt>
         </short>
         <long>
-            <en>SecretGuard intercepts cleartext credentials (passwords, AWS keys, GitHub tokens, private PEM keys, and URL credentials) before they are persisted to the GLPI database, queued notifications, or text attachments. Built with a fail-closed design to help contain credential exposure blast radius.</en>
+            <en>Protection mode intercepts cleartext credentials (passwords, AWS keys, GitHub tokens, private PEM keys, and URL credentials) before they are persisted to the GLPI database, queued notifications, or text attachments. Audit mode records metadata without changing submitted content.</en>
         </long>
     </description>
     <homepage>https://github.com/PSilva001/secretguard</homepage>
