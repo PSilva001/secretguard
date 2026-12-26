@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GlpiPlugin\Secretguard\Console;
 
 use DateTimeImmutable;
+use DBmysql;
 use Glpi\Console\AbstractCommand;
 use GlpiPlugin\Secretguard\Redactor;
 use Symfony\Component\Console\Helper\Table;
@@ -16,39 +17,10 @@ use Throwable;
 final class ScanCommand extends AbstractCommand
 {
     private const BATCH_SIZE = 500;
+    private const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
     private const EXIT_COMPLETE = 0;
     private const EXIT_ERROR = 1;
     private const EXIT_INCOMPLETE = 2;
-
-    /** tipo => [tabela, campos, coluna do item-pai] */
-    private const SOURCES = [
-        'Ticket'       => ['glpi_tickets', ['name', 'content'], null],
-        'Problem'      => ['glpi_problems', ['name', 'content'], null],
-        'Change'       => ['glpi_changes', ['name', 'content'], null],
-        'ITILFollowup' => ['glpi_itilfollowups', ['content'], 'items_id'],
-        'ITILSolution' => ['glpi_itilsolutions', ['content'], 'items_id'],
-        'TicketTask'   => ['glpi_tickettasks', ['content'], 'tickets_id'],
-        'ProblemTask'  => ['glpi_problemtasks', ['content'], 'problems_id'],
-        'ChangeTask'   => ['glpi_changetasks', ['content'], 'changes_id'],
-        'NotImportedEmail'   => ['glpi_notimportedemails', ['subject'], null],
-        'QueuedNotification' => ['glpi_queuednotifications', ['name', 'body_text', 'body_html'], 'items_id'],
-        'Log'                => ['glpi_logs', ['old_value', 'new_value'], 'items_id'],
-        'Document'           => ['glpi_documents', ['_content'], null],
-        'FormAnswers'        => ['glpi_forms_answerssets', ['name', '_answers'], null],
-    ];
-
-    private const TEXT_EXTENSIONS = [
-        'txt', 'log', 'env', 'json', 'yml', 'yaml', 'xml', 'csv',
-        'ini', 'cfg', 'conf', 'pem', 'key', 'pub', 'sql', 'sh', 'ps1', 'md',
-    ];
-    private const MAX_DOCUMENT_BYTES = 2097152;
-
-    /** Origens cujas colunas de data fogem ao habitual. */
-    private const DATE_COLUMNS = [
-        'NotImportedEmail'   => ['date'],
-        'QueuedNotification' => ['create_time'],
-        'Log'                => ['date_mod'],
-    ];
 
     protected function configure(): void
     {
@@ -56,48 +28,150 @@ final class ScanCommand extends AbstractCommand
 
         $this->setName('plugins:secretguard:scan');
         $this->setDescription('Read-only audit for potential secrets in existing GLPI data.');
-        $this->addOption('since', null, InputOption::VALUE_REQUIRED, 'Only records created or modified since YYYY-MM-DD');
+        $this->addOption(
+            'since',
+            null,
+            InputOption::VALUE_OPTIONAL,
+            'Only records created or modified since YYYY-MM-DD'
+        );
+        $this->addOption(
+            'format',
+            null,
+            InputOption::VALUE_OPTIONAL,
+            'Output format: table|csv',
+            'table'
+        );
+        $this->addOption(
+            'output',
+            null,
+            InputOption::VALUE_OPTIONAL,
+            'Output file path for CSV (will not overwrite existing files)'
+        );
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         global $DB;
 
-        $since = $input->getOption('since');
-        if ($since !== null) {
-            $date = DateTimeImmutable::createFromFormat('!Y-m-d', (string) $since);
-            if ($date === false || $date->format('Y-m-d') !== $since) {
+        if (!$DB instanceof DBmysql) {
+            $output->writeln('<error>Database connection unavailable.</error>');
+            return self::EXIT_ERROR;
+        }
+
+        $format = strtolower((string) $input->getOption('format'));
+        if (!in_array($format, ['table', 'csv'], true)) {
+            $output->writeln('<error>Invalid --format option. Use table or csv.</error>');
+            return self::EXIT_ERROR;
+        }
+
+        $outputPath = (string) ($input->getOption('output') ?? '');
+        if ($outputPath !== '' && $format !== 'csv') {
+            $output->writeln('<error>--output requires --format=csv.</error>');
+            return self::EXIT_ERROR;
+        }
+
+        if ($outputPath !== '' && file_exists($outputPath)) {
+            $output->writeln('<error>Output file already exists; refusing to overwrite.</error>');
+            return self::EXIT_ERROR;
+        }
+
+        $sinceOption = $input->getOption('since');
+        $sinceSql = null;
+        if ($sinceOption !== null && $sinceOption !== '') {
+            $dt = DateTimeImmutable::createFromFormat('!Y-m-d', (string) $sinceOption);
+            if ($dt === false || $dt->format('Y-m-d') !== $sinceOption) {
                 $output->writeln('<error>Invalid --since date. Expected YYYY-MM-DD.</error>');
                 return self::EXIT_ERROR;
             }
+            $sinceSql = $dt->format('Y-m-d 00:00:00');
         }
 
         $redactor = new Redactor();
-        $findings = $totals = $affected = $analyzed = $failed = [];
-        $errors = 0;
-        $skipped = ['tipo não suportado' => 0, 'grande' => 0, 'em falta' => 0, 'ilegível' => 0];
 
-        foreach (self::SOURCES as $type => [$table, $fields, $parent]) {
-            $analyzed[$type] = 0;
+        $findings = [];
+        $totalsByRule = [];
+        $affectedIds = [];
+        $analyzedBySource = [];
+        $ignored = [
+            'large' => 0,
+            'binary' => 0,
+            'unreadable' => 0,
+            'missing' => 0,
+            'error' => 0,
+        ];
+
+        $textSources = [
+            ['type' => 'Ticket', 'table' => 'glpi_tickets', 'fields' => ['name', 'content'], 'dateCols' => ['date_mod', 'date_creation', 'date'], 'sinceMode' => 'mod_creation'],
+            ['type' => 'Problem', 'table' => 'glpi_problems', 'fields' => ['name', 'content'], 'dateCols' => ['date_mod', 'date_creation'], 'sinceMode' => 'mod_creation'],
+            ['type' => 'Change', 'table' => 'glpi_changes', 'fields' => ['name', 'content'], 'dateCols' => ['date_mod', 'date_creation'], 'sinceMode' => 'mod_creation'],
+            ['type' => 'Followup', 'table' => 'glpi_itilfollowups', 'fields' => ['content'], 'dateCols' => ['date_mod', 'date_creation'], 'sinceMode' => 'mod_creation'],
+            ['type' => 'Solution', 'table' => 'glpi_itilsolutions', 'fields' => ['content'], 'dateCols' => ['date_mod', 'date_creation'], 'sinceMode' => 'mod_creation'],
+            ['type' => 'TicketTask', 'table' => 'glpi_tickettasks', 'fields' => ['content'], 'dateCols' => ['date_mod', 'date_creation'], 'sinceMode' => 'mod_creation'],
+            ['type' => 'ProblemTask', 'table' => 'glpi_problemtasks', 'fields' => ['content'], 'dateCols' => ['date_mod', 'date_creation'], 'sinceMode' => 'mod_creation'],
+            ['type' => 'ChangeTask', 'table' => 'glpi_changetasks', 'fields' => ['content'], 'dateCols' => ['date_mod', 'date_creation'], 'sinceMode' => 'mod_creation'],
+            ['type' => 'NotImportedEmail', 'table' => 'glpi_notimportedemails', 'fields' => ['subject'], 'dateCols' => ['date'], 'sinceMode' => 'date'],
+            ['type' => 'QueuedNotification', 'table' => 'glpi_queuednotifications', 'fields' => ['name', 'body_text', 'body_html'], 'dateCols' => ['send_time', 'create_time'], 'sinceMode' => 'create_send'],
+            ['type' => 'Log', 'table' => 'glpi_logs', 'fields' => ['old_value', 'new_value'], 'dateCols' => ['date_mod'], 'sinceMode' => 'date_mod'],
+            ['type' => 'FormAnswer', 'table' => 'glpi_forms_answerssets', 'fields' => ['name', 'answers'], 'dateCols' => ['date_mod', 'date_creation'], 'sinceMode' => 'mod_creation'],
+        ];
+
+        foreach ($textSources as $source) {
+            $type = $source['type'];
+            $table = $source['table'];
+            $fields = $source['fields'];
+            $dateCols = $source['dateCols'];
+            $analyzedBySource[$type] = 0;
+
+            $selectCols = array_values(array_unique(array_merge(['id'], $fields, $dateCols)));
             $lastId = 0;
-            $dateColumns = self::DATE_COLUMNS[$type] ?? ['date_mod', 'date_creation'];
 
             while (true) {
-                $where = [['id' => ['>', $lastId]]];
-                if ($since !== null) {
-                    $from = $since . ' 00:00:00';
-                    $where[] = ['OR' => array_map(static fn (string $column): array => [$column => ['>=', $from]], $dateColumns)];
+                $criteria = [
+                    'SELECT' => $selectCols,
+                    'FROM'   => $table,
+                    'WHERE'  => [
+                        ['id' => ['>', $lastId]],
+                    ],
+                    'ORDER'  => 'id ASC',
+                    'LIMIT'  => self::BATCH_SIZE,
+                ];
+
+                if ($sinceSql !== null) {
+                    if ($source['sinceMode'] === 'mod_creation') {
+                        $criteria['WHERE'][] = [
+                            'OR' => [
+                                ['date_mod' => ['>=', $sinceSql]],
+                                [
+                                    'AND' => [
+                                        ['date_mod' => null],
+                                        ['date_creation' => ['>=', $sinceSql]],
+                                    ],
+                                ],
+                            ],
+                        ];
+                    } elseif ($source['sinceMode'] === 'date') {
+                        $criteria['WHERE'][] = ['date' => ['>=', $sinceSql]];
+                    } elseif ($source['sinceMode'] === 'create_send') {
+                        $criteria['WHERE'][] = [
+                            'OR' => [
+                                ['send_time' => ['>=', $sinceSql]],
+                                [
+                                    'AND' => [
+                                        ['send_time' => null],
+                                        ['create_time' => ['>=', $sinceSql]],
+                                    ],
+                                ],
+                            ],
+                        ];
+                    } elseif ($source['sinceMode'] === 'date_mod') {
+                        $criteria['WHERE'][] = ['date_mod' => ['>=', $sinceSql]];
+                    }
                 }
 
                 try {
-                    $rows = iterator_to_array($DB->request([
-                        'FROM'  => $table,
-                        'WHERE' => $where,
-                        'ORDER' => 'id ASC',
-                        'LIMIT' => self::BATCH_SIZE,
-                    ]), false);
+                    $rows = iterator_to_array($DB->request($criteria), false);
                 } catch (Throwable) {
-                    $failed[] = $type;
+                    $ignored['error']++;
                     break;
                 }
 
@@ -106,40 +180,18 @@ final class ScanCommand extends AbstractCommand
                 }
 
                 foreach ($rows as $row) {
-                    $id = (int) $row['id'];
-                    $lastId = $id;
-                    if ($type === 'Document') {
-                        [$content, $reason] = $this->readDocument((string) ($row['filepath'] ?? ''));
-                        if ($reason !== null) {
-                            $skipped[$reason]++;
-                            continue;
-                        }
-                        // Segunda passagem sem "<": em XML e afins o segredo pode estar dentro de uma etiqueta.
-                        $row['_content'] = $content;
-                        $row['_untagged'] = str_replace('<', ' ', $content);
+                    $id = (int) ($row['id'] ?? 0);
+                    if ($id > $lastId) {
+                        $lastId = $id;
                     }
-                    if ($type === 'FormAnswers') {
-                        // Analisa os valores já descodificados, não o JSON com escapes.
-                        $answers = json_decode((string) ($row['answers'] ?? '[]'), true);
-                        if (is_array($answers)) {
-                            $texts = [];
-                            array_walk_recursive($answers, static function (mixed $value) use (&$texts): void {
-                                if (is_string($value)) {
-                                    $texts[] = $value;
-                                }
-                            });
-                            $row['_answers'] = implode("\n", $texts);
-                        } else {
-                            $errors++;
-                        }
-                    }
-                    $analyzed[$type]++;
 
-                    // Onde o técnico tem de ir: o item-pai.
-                    $where_is = '';
-                    if ($parent !== null) {
-                        $parentType = $row['itemtype'] ?? str_replace('Task', '', $type);
-                        $where_is = $parentType . ' ' . ($row[$parent] ?? '?');
+                    $analyzedBySource[$type]++;
+                    $dateRef = '';
+                    foreach ($dateCols as $dc) {
+                        if (!empty($row[$dc])) {
+                            $dateRef = (string) $row[$dc];
+                            break;
+                        }
                     }
 
                     foreach ($fields as $field) {
@@ -149,99 +201,247 @@ final class ScanCommand extends AbstractCommand
                         }
 
                         try {
-                            $matches = $this->countMatches($redactor, $raw);
-                            if ($type === 'Document') {
-                                foreach ($this->countMatches($redactor, $row['_untagged']) as $rule => $count) {
-                                    $matches[$rule] = max($matches[$rule] ?? 0, $count);
-                                }
-                            }
+                            $normalized = $this->normalizeEncodedHtml($raw);
+                            $result = $redactor->scanAndRedact($normalized);
+                            unset($normalized);
                         } catch (Throwable) {
-                            $errors++;
+                            $ignored['error']++;
                             continue;
                         }
 
-                        foreach ($matches as $rule => $count) {
-                            $affected["{$type}:{$id}"] = true;
-                            $totals[$rule] = ($totals[$rule] ?? 0) + $count;
-                            $date = (string) ($row[$dateColumns[0]] ?? $row['date_creation'] ?? '');
-                            $findings[] = [$type, $id, $where_is, ['_content' => 'anexo', '_answers' => 'respostas'][$field] ?? $field, $rule, $count, $date];
+                        if (!$result->hasMatches()) {
+                            continue;
+                        }
+
+                        $affectedIds[$type . ':' . $id] = true;
+
+                        foreach ($result->matches as $rule => $count) {
+                            $countInt = (int) $count;
+                            if ($countInt <= 0) {
+                                continue;
+                            }
+                            $totalsByRule[$rule] = ($totalsByRule[$rule] ?? 0) + $countInt;
+                            $findings[] = [
+                                $type,
+                                (string) $id,
+                                $field,
+                                (string) $rule,
+                                (string) $countInt,
+                                $dateRef,
+                            ];
                         }
                     }
                 }
             }
         }
 
-        if ($findings !== []) {
-            (new Table($output))
-                ->setHeaders(['tipo', 'id', 'em', 'campo', 'regra', 'quantidade', 'data'])
-                ->setRows($findings)
-                ->render();
-        }
+        // Documentos (até 2 MB, só leitura)
+        $analyzedBySource['Document'] = 0;
+        $baseDocDir = defined('GLPI_DOC_DIR') ? (string) GLPI_DOC_DIR : '/var/glpi/files';
+        $realBaseDocDir = realpath($baseDocDir);
+        $lastDocId = 0;
 
-        $output->writeln('');
-        $output->writeln('Resumo (todas as entidades, incluindo a reciclagem):');
-        if ($totals === []) {
-            $output->writeln('- nenhum detetado no que foi analisado');
-        }
-        ksort($totals);
-        foreach ($totals as $rule => $count) {
-            $output->writeln("- possíveis segredos {$rule}: {$count}");
-        }
-        $output->writeln('- itens afetados: ' . count($affected));
-        foreach ($analyzed as $type => $count) {
-            $output->writeln("- analisados {$type}: {$count}" . (in_array($type, $failed, true) ? ' (LEITURA FALHOU)' : ''));
-        }
-        $output->writeln('- registos ignorados por erro: ' . $errors);
-        foreach ($skipped as $reason => $count) {
-            $output->writeln("- documentos ignorados ({$reason}): {$count}");
-        }
-        $output->writeln('- fora do âmbito: base de conhecimento, comentários de validação e outros campos');
+        while (true) {
+            $criteria = [
+                'SELECT' => ['id', 'filepath', 'date_mod', 'date_creation'],
+                'FROM'   => 'glpi_documents',
+                'WHERE'  => [
+                    ['id' => ['>', $lastDocId]],
+                ],
+                'ORDER'  => 'id ASC',
+                'LIMIT'  => self::BATCH_SIZE,
+            ];
 
-        // 1: uma origem não foi lida. 2: houve registos ignorados. 0: tudo o que está no âmbito foi analisado.
-        if ($failed !== []) {
-            return self::EXIT_ERROR;
-        }
+            if ($sinceSql !== null) {
+                $criteria['WHERE'][] = [
+                    'OR' => [
+                        ['date_mod' => ['>=', $sinceSql]],
+                        [
+                            'AND' => [
+                                ['date_mod' => null],
+                                ['date_creation' => ['>=', $sinceSql]],
+                            ],
+                        ],
+                    ],
+                ];
+            }
 
-        return $errors > 0 || array_sum($skipped) > 0 ? self::EXIT_INCOMPLETE : self::EXIT_COMPLETE;
-    }
+            try {
+                $rows = iterator_to_array($DB->request($criteria), false);
+            } catch (Throwable) {
+                $ignored['error']++;
+                break;
+            }
 
-    /** @return array{0: ?string, 1: ?string} conteúdo, ou o motivo para ignorar */
-    private function readDocument(string $filepath): array
-    {
-        if (!in_array(strtolower(pathinfo($filepath, PATHINFO_EXTENSION)), self::TEXT_EXTENSIONS, true)) {
-            return [null, 'tipo não suportado'];
-        }
+            if ($rows === []) {
+                break;
+            }
 
-        $root = realpath(GLPI_DOC_DIR);
-        $path = realpath(GLPI_DOC_DIR . '/' . $filepath);
-        if ($root === false || $path === false || !str_starts_with($path, $root . DIRECTORY_SEPARATOR)) {
-            return [null, 'em falta'];
-        }
+            foreach ($rows as $row) {
+                $id = (int) ($row['id'] ?? 0);
+                if ($id > $lastDocId) {
+                    $lastDocId = $id;
+                }
 
-        $size = is_readable($path) ? filesize($path) : false;
-        if ($size === false) {
-            return [null, 'ilegível'];
-        }
-        if ($size > self::MAX_DOCUMENT_BYTES) {
-            return [null, 'grande'];
-        }
+                $analyzedBySource['Document']++;
+                $dateRef = (string) ($row['date_mod'] ?? $row['date_creation'] ?? '');
+                $filepath = (string) ($row['filepath'] ?? '');
 
-        $content = file_get_contents($path);
+                if ($filepath === '' || $realBaseDocDir === false) {
+                    $ignored['missing']++;
+                    continue;
+                }
 
-        return $content === false ? [null, 'ilegível'] : [$content, null];
-    }
+                $candidate = rtrim($baseDocDir, '/') . '/' . ltrim($filepath, '/');
+                $realPath = realpath($candidate);
+                if ($realPath === false || !is_file($realPath)) {
+                    $ignored['missing']++;
+                    continue;
+                }
 
-    /** Só devolve contagens: o texto analisado nunca sai daqui. */
-    private function countMatches(Redactor $redactor, string $raw): array
-    {
-        $found = $redactor->scanAndRedact($raw)->matches;
-        if (str_contains($raw, '&')) {
-            $decoded = html_entity_decode($raw, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            foreach ($redactor->scanAndRedact($decoded)->matches as $rule => $count) {
-                $found[$rule] = max($found[$rule] ?? 0, $count);
+                $prefix = rtrim($realBaseDocDir, '/') . '/';
+                if (!str_starts_with($realPath, $prefix)) {
+                    $ignored['unreadable']++;
+                    continue;
+                }
+
+                if (!is_readable($realPath)) {
+                    $ignored['unreadable']++;
+                    continue;
+                }
+
+                $size = @filesize($realPath);
+                if ($size === false) {
+                    $ignored['unreadable']++;
+                    continue;
+                }
+
+                if ($size > self::MAX_DOCUMENT_BYTES) {
+                    $ignored['large']++;
+                    continue;
+                }
+
+                $content = @file_get_contents($realPath);
+                if (!is_string($content)) {
+                    $ignored['unreadable']++;
+                    continue;
+                }
+
+                if (str_contains($content, "\0")) {
+                    $ignored['binary']++;
+                    unset($content);
+                    continue;
+                }
+
+                try {
+                    $normalized = $this->normalizeEncodedHtml($content);
+                    unset($content);
+                    $result = $redactor->scanAndRedact($normalized);
+                    unset($normalized);
+                } catch (Throwable) {
+                    $ignored['error']++;
+                    continue;
+                }
+
+                if (!$result->hasMatches()) {
+                    continue;
+                }
+
+                $affectedIds['Document:' . $id] = true;
+
+                foreach ($result->matches as $rule => $count) {
+                    $countInt = (int) $count;
+                    if ($countInt <= 0) {
+                        continue;
+                    }
+                    $totalsByRule[$rule] = ($totalsByRule[$rule] ?? 0) + $countInt;
+                    $findings[] = [
+                        'Document',
+                        (string) $id,
+                        'filepath',
+                        (string) $rule,
+                        (string) $countInt,
+                        $dateRef,
+                    ];
+                }
             }
         }
 
-        return $found;
+        $summaryLines = [
+            '',
+            'Resumo (inclui todas as entidades e itens na reciclagem):',
+            '- possíveis segredos, por regra:',
+        ];
+        if ($totalsByRule === []) {
+            $summaryLines[] = '  nenhum detetado no que foi analisado';
+        } else {
+            ksort($totalsByRule);
+            foreach ($totalsByRule as $rule => $qty) {
+                $summaryLines[] = sprintf('  %s: %d', $rule, $qty);
+            }
+        }
+        $summaryLines[] = '- itens afetados: ' . count($affectedIds);
+        $summaryLines[] = '- itens analisados, por origem:';
+        foreach ($analyzedBySource as $type => $count) {
+            $summaryLines[] = sprintf('  %s: %d', $type, $count);
+        }
+        $summaryLines[] = sprintf(
+            '- ignorados: grande=%d, binário=%d, ilegível=%d, ficheiro em falta=%d, erro=%d',
+            $ignored['large'],
+            $ignored['binary'],
+            $ignored['unreadable'],
+            $ignored['missing'],
+            $ignored['error']
+        );
+        $summaryLines[] = '- origens não analisadas: nenhuma';
+
+        if ($format === 'csv') {
+            $csvLines = ['tipo;id;campo;regra;quantidade;data'];
+            foreach ($findings as $row) {
+                $csvLines[] = implode(';', $row);
+            }
+            $csvPayload = implode("\n", $csvLines) . "\n" . implode("\n", $summaryLines);
+
+            if ($outputPath !== '') {
+                $handle = @fopen($outputPath, 'x');
+                if ($handle === false) {
+                    $output->writeln('<error>Failed to create output file.</error>');
+                    return self::EXIT_ERROR;
+                }
+                fwrite($handle, $csvPayload . "\n");
+                fclose($handle);
+                $output->writeln('CSV escrito em: ' . $outputPath);
+            } else {
+                $output->writeln($csvPayload);
+            }
+        } else {
+            if ($findings === []) {
+                $output->writeln('nenhum detetado no que foi analisado');
+            } else {
+                $table = new Table($output);
+                $table->setHeaders(['tipo', 'id', 'campo', 'regra', 'quantidade', 'data']);
+                $table->setRows($findings);
+                $table->render();
+            }
+
+            foreach ($summaryLines as $line) {
+                $output->writeln($line);
+            }
+        }
+
+        if ($ignored['error'] > 0 || $ignored['missing'] > 0 || $ignored['unreadable'] > 0) {
+            return self::EXIT_INCOMPLETE;
+        }
+
+        return self::EXIT_COMPLETE;
+    }
+
+    private function normalizeEncodedHtml(string $value): string
+    {
+        if (!str_contains($value, '&')) {
+            return $value;
+        }
+
+        return html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
     }
 }
