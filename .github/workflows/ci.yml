@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        php-version: ['8.2', '8.3', '8.4']
+        php-version: ['8.2', '8.3', '8.4', '8.5']
     steps:
       - uses: actions/checkout@v4
       - name: Setup PHP
@@ -23,3 +23,5 @@ jobs:
         run: composer install --prefer-dist --no-progress
       - name: Run PHPUnit
         run: ./vendor/bin/phpunit
+      - name: Check hook, dashboard and historical command contracts
+        run: php tests/smoke.php

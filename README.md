@@ -1,8 +1,33 @@
 # SecretGuard for GLPI 11
 
-Automatic technical secret detection and redaction plugin for **GLPI 11**.
+**0.3.1 · beta for GLPI 11** — local detection, masking and a metadata-only dashboard.
 
-> **Important Security Note:** Redacting a secret inside a ticket **does not make that credential safe**. Once a password, token, or private key is pasted into a form or sent via email, it must be treated as compromised and rotated immediately. SecretGuard is designed to **contain the blast radius**—preventing cleartext secrets from persisting in the GLPI database, backups, notification queues, and text attachments.
+## Deployment and operating modes
+
+Install or upgrade through Setup → Plugins, then enable SecretGuard. The installation hook creates
+`glpi_plugin_secretguard_events`. Do not uninstall to upgrade. Uninstalling drops the events table and mode setting.
+Open the plugin configuration link or `/plugins/secretguard/front/dashboard.php` with configuration update
+rights and all entities active. Changes apply to the entire instance.
+
+- **Proteção** (default) masks recognized values before supported writes. Detection does not rotate credentials.
+- **Auditoria** requires explicit acknowledgement. Original text and files remain unchanged, including on scan errors.
+  GLPI may store or send plaintext credentials. Use only in a controlled environment and reactivate protection afterwards.
+- The dashboard reports 30-day totals and a paginated, all-time event list. Each event stores a numeric event ID,
+  UTC timestamp, object type, outcome, rule or reason and count. No user ID, ticket ID, title, path or content.
+  One row per rule per pre-write attempt, so counts do not prove successful saves or unique incidents.
+  No events for clean scans. No automatic expiry. Logging errors go to the GLPI error log without undoing masking.
+
+## Historical audit (CLI only)
+
+    php bin/console plugins:secretguard:scan
+    php bin/console plugins:secretguard:scan --since=2025-01-01 --format=csv --output=report.csv
+
+Reads all entities including trashed items in ascending ID batches of 500. No remediation, database writes,
+dashboard import or external requests. The optional CSV is created exclusively. Protect access to item IDs and dates.
+Exit codes are 0 for complete, 1 for invalid options or output failure and 2 for incomplete scans including skipped files.
+Results accumulate in memory, so test resource usage before large runs.
+
+> **Important Security Note:** Redacting a secret inside a ticket **does not make that credential safe**. Once a password, token, or private key is pasted into a form or sent via email, it must be treated as compromised and rotated immediately. Verify email delivery and notification queues separately. Historical copies and backups may retain exposed credentials.
 
 ## What It Protects
 
@@ -18,20 +43,27 @@ SecretGuard hooks into `pre_item_add` and `pre_item_update` (before database per
 ## Supported Secret Patterns
 
 - **Private Keys (PEM):** RSA, EC, OpenSSH, PKCS#8, etc. (handles HTML line breaks injected by rich-text editors)
-- **AWS Access Keys:** `AKIA...` / `ASIA...`
+- **AWS:** AWS_SECRET_ACCESS_KEY assignments and access key IDs `AKIA...` / `ASIA...`
 - **GitHub Tokens:** `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`
 - **URL Credentials:** `http(s)`, `ftp(s)`, `postgres(ql)`, `mysql`, `mariadb`, `mongodb(+srv)`, `redis`, `amqp`, `ldap`, `sftp`
-- **Password Assignments:** `password`, `passwd`, `pwd`, `senha` (`:` or `=`, quoted or unquoted, with placeholder filtering to reduce false positives)
+- **Password Assignments:** `password`, `passwd`, `pwd`, `senha`, `palavra-passe` (`:` or `=`, quoted or unquoted, with placeholder filtering to reduce false positives)
 
-## Fail-Closed Design
+Simple quoted JSON password fields, XML password elements and common inline HTML labels are recognized.
+These are text patterns. Arbitrary nested markup, HTML attributes, escaped keys, alternative encodings,
+unusual syntax and values mistaken for placeholders can still escape detection. False positives are possible.
+
+## Protection mode errors
 
 If an unexpected error occurs during scanning or temporary file redaction, SecretGuard aborts the write (`$item->input = false`) and logs the error to `php-errors.log` instead of silently storing unredacted data.
 
-## Known Limitations (v0.1.0)
+Oversized and unsupported uploads are allowed through and logged as skipped. Missing or unreadable
+eligible uploads are blocked in protection mode. Replacements are checked in both GLPI temporary and upload directories.
+
+## Known limitations
 
 - **Binary files & images:** Screenshots, PDFs, Office documents, and archives are not scanned (no OCR).
 - **Refused mailgate attachments:** When GLPI's core `MailCollector` rejects an email (e.g., unknown sender), GLPI may leave extracted attachments in `_tmp/` without triggering `Document` hooks. SecretGuard redacts `glpi_notimportedemails.subject`, but `_tmp/` cleanup remains managed by GLPI core.
-- **No retroactive scanning:** Only new or updated items are redacted; existing historical tickets are not modified.
+- **No retroactive redaction:** Only new or updated items are redacted; existing historical tickets are not modified.
 
 ## Requirements
 
@@ -39,6 +71,10 @@ If an unexpected error occurs during scanning or temporary file redaction, Secre
 - PHP `>= 8.2`
 
 ## Installation
+
+Download [the packaged beta](https://github.com/PSilva001/secretguard/releases/tag/v0.3.1) and verify SHA256SUMS.
+Use the named ZIP or TAR.GZ asset for the included production autoloader. The interface is currently in Portuguese.
+
 
 1. Extract the plugin into your GLPI `plugins/secretguard` directory.
 2. Run `composer install --no-dev --optimize-autoloader` inside `plugins/secretguard` (if installing from source).
@@ -48,6 +84,9 @@ If an unexpected error occurs during scanning or temporary file redaction, Secre
 
     composer install
     ./vendor/bin/phpunit
+    php tests/smoke.php
+
+The smoke suite uses stand-ins for GLPI and Symfony. Verify installation, both modes, permissions, mail, notifications and file replacement on a staging GLPI before rollout.
 
 ## License
 

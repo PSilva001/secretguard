@@ -5,10 +5,11 @@ namespace GlpiPlugin\Secretguard;
 
 final class Redactor
 {
+    private const KEY = '(?:password|passwd|pwd|senha|palavra[-_ ]passe|aws_secret_access_key)';
     private const PLACEHOLDERS = [
         'password', 'passwd', 'pwd', 'senha', 'secret', 'changeme', 'change_me',
         'your_password', 'your-password', 'example', 'test', 'null', 'none', 'n/a',
-        'true', 'false', 'redacted', 'hidden', 'xxxx', 'xxxxxx', '1234', '123456',
+        'true', 'false', 'redacted', 'hidden', 'xxxx', 'xxxxxx',
     ];
 
     public function scanAndRedact(string $input): ScanResult
@@ -27,14 +28,47 @@ final class Redactor
             }
         );
 
+        // Match quoted JSON keys before HTML splitting. Preserve escaping and formatting.
+        $key = self::KEY;
+        $input = $this->replace(
+            '~("(?:[a-z0-9]+_)*' . $key . '"\\s*:\\s*")((?:[^"\\\\]++|\\\\.)++)(")~i',
+            $input,
+            function (array $m) use (&$matches): string {
+                $value = json_decode('"' . $m[2] . '"');
+                if (!is_string($value) || $this->isPlaceholder($value)) {
+                    return $m[0];
+                }
+                return $m[1] . $this->maskAssignment($matches, $m[1]) . $m[3];
+            }
+        );
+        // Simple XML elements, including CDATA. No external entity resolution.
+        $input = $this->replace(
+            '~(<(' . $key . ')\b[^>]*>\s*)(?:<!\[CDATA\[(.*?)\]\]>|([^<]+?))(\s*</\2\s*>)~is',
+            $input,
+            function (array $m) use (&$matches): string {
+                $value = $m[3] !== '' ? $m[3] : $m[4];
+                if (trim($value) === '' || $this->isPlaceholder($value)) {
+                    return $m[0];
+                }
+                return $m[1] . $this->maskAssignment($matches, $m[2]) . $m[5];
+            }
+        );
+
         $parts = preg_split('/(<[^>]+>)/', $input, -1, PREG_SPLIT_DELIM_CAPTURE);
         if ($parts === false) {
             throw new \RuntimeException('SecretGuard: falha na análise do texto.');
         }
+        $prefix = '';
         foreach ($parts as $i => $part) {
             // Índices ímpares são as etiquetas HTML.
             if ($i % 2 === 0 && $part !== '') {
-                $parts[$i] = $this->redactText($part, $matches);
+                // Carry only a trailing assignment label across inline formatting.
+                $text = $prefix . $part;
+                $parts[$i] = substr($this->redactText($text, $matches), strlen($prefix));
+                $prefix = preg_match('~(?<![a-z0-9])' . self::KEY . '\s*[:=](?:\s|&nbsp;)*$~i', $text, $end)
+                    ? $end[0] : '';
+            } elseif ($part !== '' && !preg_match('~^</?(?:b|i|em|strong|span|code|u)\b~i', $part)) {
+                $prefix = '';
             }
         }
 
@@ -71,19 +105,28 @@ final class Redactor
         // Sem aspas: para em espaço, &nbsp;, ou ; e , seguidos de fim, espaço ou outra chave=.
         $value = '(?:(?!&nbsp;|\xC2\xA0|[;,](?:\s|$|[A-Za-z_ ]+=))[^\s"\'<>])+';
         return $this->replace(
-            '/(?<![A-Za-z0-9])((?:password|passwd|pwd|senha)\s*[:=](?:\s|&nbsp;|\xC2\xA0)*)'
+            '/(?<![A-Za-z0-9])(' . self::KEY . '\s*[:=](?:\s|&nbsp;|\xC2\xA0)*)'
             . '(?:(&quot;|&#34;|&#39;|&#x27;|&apos;|"|\')((?:(?!\2)[^<>\r\n])+)(\2)|(' . $value . '))/i',
             $text,
             function (array $m) use (&$matches): string {
                 $quoted = ($m[2] ?? '') !== '';
                 $secret = $quoted ? $m[3] : $m[5];
-                if (preg_match_all('/./u', html_entity_decode($secret, ENT_QUOTES | ENT_HTML5)) < 4 || $this->isPlaceholder($secret)) {
+                if ($this->isPlaceholder($secret)
+                    || (!$quoted && preg_match('/^(?:expired|expirada?|esquecida?|forgotten|não|reset)$/iu', $secret))) {
                     return $m[0];
                 }
-                $matches['PASSWORD_ASSIGNMENT'] = ($matches['PASSWORD_ASSIGNMENT'] ?? 0) + 1;
-                return $m[1] . ($quoted ? $m[2] : '') . '[REDACTED:PASSWORD]' . ($quoted ? $m[4] : '');
+
+                return $m[1] . ($quoted ? $m[2] : '') . $this->maskAssignment($matches, $m[1]) . ($quoted ? $m[4] : '');
             }
         );
+    }
+
+    private function maskAssignment(array &$matches, string $label): string
+    {
+        $aws = stripos($label, 'aws_secret_access_key') !== false;
+        $rule = $aws ? 'AWS_SECRET' : 'PASSWORD_ASSIGNMENT';
+        $matches[$rule] = ($matches[$rule] ?? 0) + 1;
+        return $aws ? '[REDACTED:AWS_SECRET]' : '[REDACTED:PASSWORD]';
     }
 
     /** Falha de forma visível: um erro de regex nunca pode deixar passar o texto em silêncio. */
