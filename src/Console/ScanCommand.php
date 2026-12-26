@@ -16,6 +16,7 @@ use Throwable;
 final class ScanCommand extends AbstractCommand
 {
     private const BATCH_SIZE = 500;
+    private const EXIT_COMPLETE = 0;
     private const EXIT_ERROR = 1;
     private const EXIT_INCOMPLETE = 2;
 
@@ -33,6 +34,7 @@ final class ScanCommand extends AbstractCommand
         'QueuedNotification' => ['glpi_queuednotifications', ['name', 'body_text', 'body_html'], 'items_id'],
         'Log'                => ['glpi_logs', ['old_value', 'new_value'], 'items_id'],
         'Document'           => ['glpi_documents', ['_content'], null],
+        'FormAnswers'        => ['glpi_forms_answerssets', ['name', '_answers'], null],
     ];
 
     private const TEXT_EXTENSIONS = [
@@ -116,6 +118,21 @@ final class ScanCommand extends AbstractCommand
                         $row['_content'] = $content;
                         $row['_untagged'] = str_replace('<', ' ', $content);
                     }
+                    if ($type === 'FormAnswers') {
+                        // Analisa os valores já descodificados, não o JSON com escapes.
+                        $answers = json_decode((string) ($row['answers'] ?? '[]'), true);
+                        if (is_array($answers)) {
+                            $texts = [];
+                            array_walk_recursive($answers, static function (mixed $value) use (&$texts): void {
+                                if (is_string($value)) {
+                                    $texts[] = $value;
+                                }
+                            });
+                            $row['_answers'] = implode("\n", $texts);
+                        } else {
+                            $errors++;
+                        }
+                    }
                     $analyzed[$type]++;
 
                     // Onde o técnico tem de ir: o item-pai.
@@ -147,7 +164,7 @@ final class ScanCommand extends AbstractCommand
                             $affected["{$type}:{$id}"] = true;
                             $totals[$rule] = ($totals[$rule] ?? 0) + $count;
                             $date = (string) ($row[$dateColumns[0]] ?? $row['date_creation'] ?? '');
-                            $findings[] = [$type, $id, $where_is, $field === '_content' ? 'anexo' : $field, $rule, $count, $date];
+                            $findings[] = [$type, $id, $where_is, ['_content' => 'anexo', '_answers' => 'respostas'][$field] ?? $field, $rule, $count, $date];
                         }
                     }
                 }
@@ -178,10 +195,14 @@ final class ScanCommand extends AbstractCommand
         foreach ($skipped as $reason => $count) {
             $output->writeln("- documentos ignorados ({$reason}): {$count}");
         }
-        $output->writeln('- origens não analisadas: formulários');
+        $output->writeln('- fora do âmbito: base de conhecimento, comentários de validação e outros campos');
 
-        // Uma leitura falhada é erro; enquanto houver origens por analisar, a análise é incompleta.
-        return $failed !== [] ? self::EXIT_ERROR : self::EXIT_INCOMPLETE;
+        // 1: uma origem não foi lida. 2: houve registos ignorados. 0: tudo o que está no âmbito foi analisado.
+        if ($failed !== []) {
+            return self::EXIT_ERROR;
+        }
+
+        return $errors > 0 || array_sum($skipped) > 0 ? self::EXIT_INCOMPLETE : self::EXIT_COMPLETE;
     }
 
     /** @return array{0: ?string, 1: ?string} conteúdo, ou o motivo para ignorar */
