@@ -29,6 +29,16 @@ final class ScanCommand extends AbstractCommand
         'TicketTask'   => ['glpi_tickettasks', ['content'], 'tickets_id'],
         'ProblemTask'  => ['glpi_problemtasks', ['content'], 'problems_id'],
         'ChangeTask'   => ['glpi_changetasks', ['content'], 'changes_id'],
+        'NotImportedEmail'   => ['glpi_notimportedemails', ['subject'], null],
+        'QueuedNotification' => ['glpi_queuednotifications', ['name', 'body_text', 'body_html'], 'items_id'],
+        'Log'                => ['glpi_logs', ['old_value', 'new_value'], 'items_id'],
+    ];
+
+    /** Origens cujas colunas de data fogem ao habitual. */
+    private const DATE_COLUMNS = [
+        'NotImportedEmail'   => ['date'],
+        'QueuedNotification' => ['create_time'],
+        'Log'                => ['date_mod'],
     ];
 
     protected function configure(): void
@@ -60,12 +70,13 @@ final class ScanCommand extends AbstractCommand
         foreach (self::SOURCES as $type => [$table, $fields, $parent]) {
             $analyzed[$type] = 0;
             $lastId = 0;
+            $dateColumns = self::DATE_COLUMNS[$type] ?? ['date_mod', 'date_creation'];
 
             while (true) {
                 $where = [['id' => ['>', $lastId]]];
                 if ($since !== null) {
                     $from = $since . ' 00:00:00';
-                    $where[] = ['OR' => [['date_mod' => ['>=', $from]], ['date_creation' => ['>=', $from]]]];
+                    $where[] = ['OR' => array_map(static fn (string $column): array => [$column => ['>=', $from]], $dateColumns)];
                 }
 
                 try {
@@ -112,7 +123,7 @@ final class ScanCommand extends AbstractCommand
                         foreach ($matches as $rule => $count) {
                             $affected["{$type}:{$id}"] = true;
                             $totals[$rule] = ($totals[$rule] ?? 0) + $count;
-                            $date = (string) ($row['date_mod'] ?? $row['date_creation'] ?? '');
+                            $date = (string) ($row[$dateColumns[0]] ?? $row['date_creation'] ?? '');
                             $findings[] = [$type, $id, $where_is, $field, $rule, $count, $date];
                         }
                     }
@@ -141,7 +152,7 @@ final class ScanCommand extends AbstractCommand
             $output->writeln("- analisados {$type}: {$count}" . (in_array($type, $failed, true) ? ' (LEITURA FALHOU)' : ''));
         }
         $output->writeln('- registos ignorados por erro: ' . $errors);
-        $output->writeln('- origens não analisadas: emails recusados, notificações, histórico, documentos, formulários');
+        $output->writeln('- origens não analisadas: documentos, formulários');
 
         // Uma leitura falhada é erro; enquanto houver origens por analisar, a análise é incompleta.
         return $failed !== [] ? self::EXIT_ERROR : self::EXIT_INCOMPLETE;
