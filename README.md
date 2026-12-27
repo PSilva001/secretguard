@@ -1,6 +1,6 @@
 # SecretGuard for GLPI 11
 
-**0.4.0 for GLPI 11** — local detection, masking and a metadata-only dashboard.
+**0.4.1 for GLPI 11** — local detection, masking and a metadata-only dashboard.
 
 ## Deployment and operating modes
 
@@ -89,7 +89,7 @@ eligible uploads are blocked in protection mode. Replacements are checked in bot
 
 ## Installation
 
-Download [the packaged release](https://github.com/PSilva001/secretguard/releases/tag/v0.4.0) and verify SHA256SUMS.
+Download [the packaged release](https://github.com/PSilva001/secretguard/releases/tag/v0.4.1) and verify SHA256SUMS.
 Use the named ZIP or TAR.GZ asset for the included production autoloader. The interface is available in English and Portuguese (`pt_PT`).
 
 

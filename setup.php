@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use GlpiPlugin\Secretguard\HookHandler;
 
-define('PLUGIN_SECRETGUARD_VERSION', '0.4.0');
+define('PLUGIN_SECRETGUARD_VERSION', '0.4.1');
 define('PLUGIN_SECRETGUARD_MIN_GLPI', '11.0.0');
 define('PLUGIN_SECRETGUARD_MAX_GLPI', '11.99.99');
 

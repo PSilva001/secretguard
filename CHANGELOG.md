@@ -1,5 +1,12 @@
 # SecretGuard changes
 
+## 0.4.1
+
+- Fix: native form answers were stored in clear text.
+- Fix: Problem, Change and their tasks were not masked.
+- Fix: secrets inside tags in XML and other text attachments were not detected.
+- Answers and records stored before this version are not modified. Run the history scan and rotate exposed credentials.
+
 ## 0.4.0
 
 - **Security dashboard & sidebar:** dedicated SecretGuard menu with Overview, Policies, and History views, clickable KPI cards, daily UTC trend, rule distribution, and filtered event pagination.
