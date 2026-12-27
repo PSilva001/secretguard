@@ -2,15 +2,18 @@
 <root>
     <name>SecretGuard</name>
     <key>secretguard</key>
-    <state>beta</state>
+    <state>stable</state>
     <logo>https://raw.githubusercontent.com/PSilva001/secretguard/main/logo.png</logo>
     <description>
         <short>
             <en>Configurable detection and redaction of technical secrets in GLPI 11 tickets, follow-ups, tasks, solutions, and text attachments.</en>
             <pt>Deteção e mascaramento configurável de segredos técnicos em tickets, acompanhamentos, tarefas, soluções e anexos de texto no GLPI 11.</pt>
+            <fr>Détection et masquage des identifiants sensibles dans les tickets, suivis, tâches, solutions et pièces jointes texte de GLPI 11.</fr>
         </short>
         <long>
             <en>Protection mode intercepts cleartext credentials (passwords, AWS keys, GitHub tokens, private PEM keys, and URL credentials) during supported GLPI writes and text uploads. Includes configurable rules and attachment limits, timed audit mode, metadata-only dashboard with filtered CSV export, retention scheduling, profile-based permissions, multi-entity isolation, and English/Portuguese localization.</en>
+            <pt>O SecretGuard processa dados localmente. Em modo de proteção, mascara palavras-passe, credenciais em URLs, chaves AWS, tokens GitHub e chaves privadas PEM antes das gravações suportadas. Inclui regras configuráveis, análise de anexos de texto até 2 MiB, histórico de metadados com exportação CSV e auditoria histórica de leitura pela linha de comandos. O modo de auditoria temporária pode deixar credenciais em claro. Interface em inglês e português.</pt>
+            <fr>SecretGuard traite les données localement. En mode protection, il masque les mots de passe, les identifiants dans les URL, les clés AWS, les jetons GitHub et les clés privées PEM avant les enregistrements pris en charge. Il propose des règles configurables, une analyse des pièces jointes texte jusqu’à 2 Mio, un historique des métadonnées avec export CSV et un audit en lecture seule en ligne de commande. Le mode audit temporaire peut laisser des identifiants en clair. Interface en anglais et en portugais.</fr>
         </long>
     </description>
     <homepage>https://github.com/PSilva001/secretguard</homepage>
@@ -60,4 +63,10 @@
             <tag>Redaction</tag>
         </en>
     </tags>
+    <screenshots>
+        <screenshot>https://raw.githubusercontent.com/PSilva001/secretguard/main/docs/screenshots/dashboard.png</screenshot>
+        <screenshot>https://raw.githubusercontent.com/PSilva001/secretguard/main/docs/screenshots/policies.png</screenshot>
+        <screenshot>https://raw.githubusercontent.com/PSilva001/secretguard/main/docs/screenshots/history.png</screenshot>
+        <screenshot>https://raw.githubusercontent.com/PSilva001/secretguard/main/docs/screenshots/redaction.png</screenshot>
+    </screenshots>
 </root>
