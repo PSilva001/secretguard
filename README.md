@@ -1,12 +1,12 @@
 # SecretGuard for GLPI 11
 
-**0.4.1 for GLPI 11** — local detection, masking and a metadata-only dashboard.
+**0.4.2 for GLPI 11** — local detection, masking and a metadata-only dashboard.
 
 ## Deployment and operating modes
 
 Install or upgrade through Setup → Plugins, then enable SecretGuard. The installation hook creates
 `glpi_plugin_secretguard_events`. Do not uninstall to upgrade. Uninstalling removes plugin tables and settings.
-Version 0.4.1 has no schema changes from 0.4.0. Replace the plugin files, remove the obsolete
+Version 0.4.2 has no schema changes from 0.4.1. Replace the plugin files, remove the obsolete
 dashboard CSS on upgrades, then run the normal GLPI plugin update and enable it again.
 Include `templates/`, `public/`, and `locales/` when packaging.
 Open the plugin configuration link or `/plugins/secretguard/front/dashboard.php` with configuration update
@@ -89,7 +89,7 @@ eligible uploads are blocked in protection mode. Replacements are checked in bot
 
 ## Installation
 
-Download [the packaged release](https://github.com/PSilva001/secretguard/releases/tag/v0.4.1) and verify SHA256SUMS.
+Download [the packaged release](https://github.com/PSilva001/secretguard/releases/tag/v0.4.2) and verify SHA256SUMS.
 Use the named ZIP or TAR.GZ asset for the included production autoloader. The interface is available in English and Portuguese (`pt_PT`).
 
 

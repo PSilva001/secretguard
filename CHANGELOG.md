@@ -1,10 +1,17 @@
 # SecretGuard changes
 
+## 0.4.2
+
+- Serve dashboard styles through GLPI's SCSS compiler for Nginx compatibility.
+- Center empty rows in recent events and history.
+- Document CLI installation without a fixed username and Nginx troubleshooting.
+
 ## 0.4.1
 
-- Route dashboard styles through GLPI 11's SCSS compiler for Nginx installations.
-- Center empty rows in recent events and history while preserving right-aligned counts.
-- Document CLI installation without a fixed username and Nginx troubleshooting.
+- Fix: native form answers were stored in clear text.
+- Fix: Problem, Change and their tasks were not masked.
+- Fix: secrets inside tags in XML and other text attachments were not detected.
+- Answers and records stored before this version are not modified. Run the history scan and rotate exposed credentials.
 
 ## 0.4.0
 
