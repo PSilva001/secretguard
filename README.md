@@ -1,13 +1,13 @@
 # SecretGuard for GLPI 11
 
-**0.4.1 for GLPI 11** — local detection, masking and a metadata-only dashboard.
+**0.4.2 for GLPI 11** — local detection, masking and a metadata-only dashboard.
 
 ## Deployment and operating modes
 
 Install or upgrade through Setup → Plugins, then enable SecretGuard. The installation hook creates
 `glpi_plugin_secretguard_events`. Do not uninstall to upgrade. Uninstalling removes plugin tables and settings.
-For an existing 0.4.0 development installation, rerun the installation hook with
-`plugin:install secretguard --force --username=glpi` while disabled, then enable it again.
+Version 0.4.2 has no schema changes from 0.4.1. Replace the plugin files, remove the obsolete
+dashboard CSS on upgrades, then run the normal GLPI plugin update and enable it again.
 Include `templates/`, `public/`, and `locales/` when packaging.
 Open the plugin configuration link or `/plugins/secretguard/front/dashboard.php` with configuration update
 rights and all entities active. Changes apply to the entire instance.
@@ -89,13 +89,49 @@ eligible uploads are blocked in protection mode. Replacements are checked in bot
 
 ## Installation
 
-Download [the packaged release](https://github.com/PSilva001/secretguard/releases/tag/v0.4.1) and verify SHA256SUMS.
+Download [the packaged release](https://github.com/PSilva001/secretguard/releases/tag/v0.4.2) and verify SHA256SUMS.
 Use the named ZIP or TAR.GZ asset for the included production autoloader. The interface is available in English and Portuguese (`pt_PT`).
 
 
 1. Extract the plugin into your GLPI `plugins/secretguard` directory.
 2. Run `composer install --no-dev --optimize-autoloader` inside `plugins/secretguard` (if installing from source).
 3. Go to **Setup → Plugins**, install and enable **SecretGuard**.
+
+### CLI installation
+
+From the GLPI root, run these commands as the PHP service account. If GLPI requests a user,
+choose an active local administrator for your environment.
+
+```sh
+php bin/console plugin:install secretguard
+php bin/console plugin:activate secretguard
+php bin/console cache:clear
+```
+
+### Troubleshooting Nginx and GLPI 11
+
+Set the document root to GLPI's `public/` directory. The plugin registers `css/dashboard.scss`.
+GLPI 11.0.12 resolves the source inside the plugin's `public/` directory. Package
+`public/css/dashboard.scss` and keep the path relative to that directory in the hook.
+GLPI normally generates `/front/css.php?file=/plugins/secretguard/css/dashboard.scss`
+with a version parameter. The PHP route avoids a static-extension rule that returns 404 for missing CSS files.
+
+In the browser Network panel, inspect the generated request. Expect HTTP 200, a CSS content type
+and a nonempty response containing `.sg-list`. If it fails, check PHP-FPM read access, the GLPI PHP
+log for compilation errors, and routing of `/front/css.php` through the GLPI front controller.
+Clear GLPI and browser caches after upgrading. A 200 response with an empty body is a failure.
+
+For other direct plugin assets, if a static-file regex intercepts virtual paths, place this optional
+location before the generic static-file regex, keeping the GLPI front controller and PHP security rules intact.
+This example assumes GLPI at the site root and no aliases or symlinks to private plugin directories.
+
+```nginx
+location ~ ^/(plugins|marketplace)/ {
+    try_files $uri /index.php$is_args$args;
+}
+```
+
+Never expose the entire GLPI installation. Validate with `nginx -t` before reloading.
 
 ## Running Tests
 

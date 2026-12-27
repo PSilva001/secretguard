@@ -12,7 +12,7 @@
 - [ ] Validar contagens perto da meia-noite UTC, modo Protect e confirmação de Audit.
 - [ ] Confirmar notificações com o GreenMail local e dados fictícios.
 - [ ] Rever traduções, acessibilidade, regras de gravidade e retenção.
-- [ ] Validar instalação limpa e atualização, CI, documentação e pacote com public/css/dashboard.css e src/Dashboard.php.
+- [ ] Validar instalação limpa e atualização, CI, documentação e pacote com public/css/dashboard.scss e src/Dashboard.php.
 
 ## Fase 2 · validação local
 
@@ -22,7 +22,7 @@
 - [ ] Conferir operações limpas, várias regras na mesma operação e anexos acima do limite.
 - [ ] Validar permissões de Políticas e CSV, filtros, conteúdo e datas UTC com mais de uma página.
 - [ ] Testar retenção numa cópia descartável. Manter a eliminação desligada durante a validação inicial.
-- [ ] Confirmar que o pacote inclui templates/policy.php, public/css/dashboard.css e as novas classes.
+- [ ] Confirmar que o pacote inclui templates/policy.php, public/css/dashboard.scss e as novas classes.
 
 ## Fase 3 · perfis e entidades
 

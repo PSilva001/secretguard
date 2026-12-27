@@ -75,7 +75,9 @@
 .sg-filter select {margin-top:5px}
 .sg-list table {margin:0;white-space:nowrap;font-size:13px}
 .sg-list table :is(td,th) {padding:12px 20px}
-.sg-list tr :last-child {text-align:right}
+.sg-list tr > th:last-child,
+.sg-list tr > td:last-child:not([colspan]) {text-align:right}
+.sg-list tr > td.sg-empty[colspan] {text-align:center; white-space:normal}
 .sg-list td:first-child {color:var(--muted)}
 .sg .sg-empty {text-align:center;padding:56px 10px}
 .sg-pill {display:inline-block;font-size:12px;padding:4px 10px;font-weight:600;border-radius:20px}

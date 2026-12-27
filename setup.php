@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use GlpiPlugin\Secretguard\HookHandler;
 
-define('PLUGIN_SECRETGUARD_VERSION', '0.4.1');
+define('PLUGIN_SECRETGUARD_VERSION', '0.4.2');
 define('PLUGIN_SECRETGUARD_MIN_GLPI', '11.0.0');
 define('PLUGIN_SECRETGUARD_MAX_GLPI', '11.99.99');
 
@@ -33,7 +33,7 @@ function plugin_init_secretguard(): void
     $PLUGIN_HOOKS['pre_item_update']['secretguard']['Document'] = [HookHandler::class, 'handleDocument'];
     $PLUGIN_HOOKS['config_page']['secretguard'] = 'front/dashboard.php';
     $PLUGIN_HOOKS['redefine_menus']['secretguard'] = 'plugin_secretguard_menu';
-    $PLUGIN_HOOKS['add_css']['secretguard'] = 'css/dashboard.css';
+    $PLUGIN_HOOKS['add_css']['secretguard'] = 'css/dashboard.scss';
 }
 
 function plugin_version_secretguard(): array
