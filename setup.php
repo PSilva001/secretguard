@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use GlpiPlugin\Secretguard\HookHandler;
 
-define('PLUGIN_SECRETGUARD_VERSION', '0.4.0');
+define('PLUGIN_SECRETGUARD_VERSION', '0.4.1');
 define('PLUGIN_SECRETGUARD_MIN_GLPI', '11.0.0');
 define('PLUGIN_SECRETGUARD_MAX_GLPI', '11.99.99');
 
@@ -20,9 +20,13 @@ function plugin_init_secretguard(): void
     }
 
     $textHandler = [HookHandler::class, 'handlePreWrite'];
-    foreach (['Ticket', 'ITILFollowup', 'TicketTask', 'ITILSolution', 'NotImportedEmail'] as $itemtype) {
+    foreach (['Ticket', 'ITILFollowup', 'TicketTask', 'ITILSolution', 'NotImportedEmail', 'Problem', 'Change', 'ProblemTask', 'ChangeTask'] as $itemtype) {
         $PLUGIN_HOOKS['pre_item_add']['secretguard'][$itemtype] = $textHandler;
         $PLUGIN_HOOKS['pre_item_update']['secretguard'][$itemtype] = $textHandler;
+    }
+
+    foreach (['pre_item_add', 'pre_item_update'] as $hook) {
+        $PLUGIN_HOOKS[$hook]['secretguard'][\Glpi\Form\AnswersSet::class] = [HookHandler::class, 'handleAnswers'];
     }
 
     $PLUGIN_HOOKS['pre_item_add']['secretguard']['Document'] = [HookHandler::class, 'handleDocument'];

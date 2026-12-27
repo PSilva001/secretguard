@@ -17,6 +17,10 @@ final class HookHandler
         'TicketTask'       => ['content'],
         'ITILSolution'     => ['content'],
         'NotImportedEmail' => ['subject'],
+        'Problem'          => ['name', 'content'],
+        'Change'           => ['name', 'content'],
+        'ProblemTask'      => ['content'],
+        'ChangeTask'       => ['content'],
     ];
 
     public const TEXT_EXTENSIONS = [
@@ -60,6 +64,52 @@ final class HookHandler
         } catch (\Throwable) {
             self::failure($item, $type, $audit, $entity);
         }
+    }
+
+    public static function handleAnswers(CommonDBTM $item): void
+    {
+        if (!is_array($item->input) || !isset($item->input['answers'])) {
+            return;
+        }
+        $entity = EntityScope::id($item->input['entities_id'] ?? $item->fields['entities_id'] ?? null);
+        $audit = false;
+        try {
+            $policy = Policy::load();
+            $audit = $policy->auditing(time());
+            $raw = $item->input['answers'];
+            $data = is_string($raw) ? json_decode($raw, false, 512, JSON_THROW_ON_ERROR) : $raw;
+            $counts = [];
+            $data = self::redactValue($data, new Redactor($policy->disabled), $counts);
+            if (!$audit && $counts) {
+                $item->input['answers'] = is_string($raw)
+                    ? json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)
+                    : $data;
+            }
+            self::report('AnswersSet', $audit, $counts, $entity);
+        } catch (\Throwable) {
+            self::failure($item, 'AnswersSet', $audit, $entity);
+        }
+    }
+
+    private static function redactValue(mixed $value, Redactor $redactor, array &$counts): mixed
+    {
+        if (is_string($value)) {
+            $result = $redactor->scanAndRedact($value);
+            foreach ($result->matches as $rule => $quantity) {
+                $counts[$rule] = ($counts[$rule] ?? 0) + $quantity;
+            }
+            return $result->content;
+        }
+        if (is_array($value)) {
+            foreach ($value as $key => $child) {
+                $value[$key] = self::redactValue($child, $redactor, $counts);
+            }
+        } elseif ($value instanceof \stdClass) {
+            foreach (get_object_vars($value) as $key => $child) {
+                $value->$key = self::redactValue($child, $redactor, $counts);
+            }
+        }
+        return $value;
     }
 
     public static function handleDocument(CommonDBTM $item): void
@@ -114,7 +164,7 @@ final class HookHandler
                 if ($content === false || strlen($content) !== $size || str_contains($content, "\0")) {
                     throw new \RuntimeException();
                 }
-                $result = (new Redactor($policy->disabled))->scanAndRedact($content);
+                $result = (new Redactor($policy->disabled))->scanAndRedact($content, false);
                 if (!$audit && $result->hasMatches()) {
                     $length = strlen($result->content);
                     if (!rewind($file) || fwrite($file, $result->content) !== $length

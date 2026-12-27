@@ -28,7 +28,7 @@ final class EntityScope
             if ($type === 'NotImportedEmail') {
                 return null;
             }
-            if (in_array($type, ['Ticket', 'Document'], true)) {
+            if (in_array($type, ['Ticket', 'Document', 'Problem', 'Change'], true)) {
                 if (isset($stored['id']) && (int) $stored['id'] > 0) {
                     $old = self::id($stored['entities_id'] ?? null);
                     return array_key_exists('entities_id', $input) && self::id($input['entities_id']) !== $old ? null : $old;
