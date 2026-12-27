@@ -182,7 +182,8 @@ if (!function_exists('__')) {
     $DB = new DBmysql();
     plugin_init_secretguard();
     $css = $PLUGIN_HOOKS['add_css']['secretguard'];
-    check(is_file(dirname(__DIR__) . '/public/' . $css), 'GLPI 11 public CSS route');
+    check($css === 'css/dashboard.scss', 'GLPI 11 SCSS hook');
+    check(is_file(dirname(__DIR__) . '/public/' . $css), 'public plugin SCSS source');
     $menuHook = $PLUGIN_HOOKS['redefine_menus']['secretguard'];
     check(isset($menuHook([])['secretguard']['content']['history']), 'history menu');
     Session::$allowed = false;
@@ -241,6 +242,16 @@ if (!function_exists('__')) {
         $list = ob_get_clean();
         check(str_contains($list, 'Event history') && str_contains($list, 'value="audit" selected'), 'history filters');
         check(!str_contains($list, 'FakeValue') && !str_contains($list, 'bad'), 'history privacy');
+        $savedEvents = $DB->events;
+        $DB->events = [];
+        foreach (['overview', 'history'] as $view) {
+            $_GET = ['view' => $view];
+            ob_start();
+            require $page;
+            $emptyView = ob_get_clean();
+            check(str_contains($emptyView, '<td colspan="6" class="sg-empty">No events for this selection.</td>'), 'empty ' . $view);
+        }
+        $DB->events = $savedEvents;
         $_GET = ['view' => 'policy'];
         ob_start();
         require $page;

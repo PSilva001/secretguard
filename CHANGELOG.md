@@ -1,5 +1,11 @@
 # SecretGuard changes
 
+## 0.4.1
+
+- Route dashboard styles through GLPI 11's SCSS compiler for Nginx installations.
+- Center empty rows in recent events and history while preserving right-aligned counts.
+- Document CLI installation without a fixed username and Nginx troubleshooting.
+
 ## 0.4.0
 
 - **Security dashboard & sidebar:** dedicated SecretGuard menu with Overview, Policies, and History views, clickable KPI cards, daily UTC trend, rule distribution, and filtered event pagination.
