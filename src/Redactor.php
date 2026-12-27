@@ -26,7 +26,7 @@ final class Redactor
         return stripos($label, 'aws_secret_access_key') !== false ? 'AWS_SECRET' : 'PASSWORD_ASSIGNMENT';
     }
 
-    public function scanAndRedact(string $input): ScanResult
+    public function scanAndRedact(string $input, bool $html = true): ScanResult
     {
         $matches = [];
 
@@ -77,7 +77,8 @@ final class Redactor
             }
         );
 
-        $parts = preg_split('/(<[^>]+>)/', $input, -1, PREG_SPLIT_DELIM_CAPTURE);
+        // Em ficheiros de texto (XML, .env) o que está entre < > também se analisa.
+        $parts = $html ? preg_split('/(<[^>]+>)/', $input, -1, PREG_SPLIT_DELIM_CAPTURE) : [$input];
         if ($parts === false) {
             throw new \RuntimeException('SecretGuard: falha na análise do texto.');
         }
