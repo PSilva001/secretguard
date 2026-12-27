@@ -19,12 +19,10 @@ final class HookHandler
         'NotImportedEmail' => ['subject'],
     ];
 
-    private const TEXT_EXTENSIONS = [
+    public const TEXT_EXTENSIONS = [
         'txt', 'log', 'env', 'json', 'yml', 'yaml', 'xml', 'csv',
         'ini', 'cfg', 'conf', 'pem', 'key', 'pub', 'sql', 'sh', 'ps1', 'md',
     ];
-
-    private const MAX_DOCUMENT_BYTES = 2_097_152; // 2 MB
 
     public static function handlePreWrite(CommonDBTM $item): void
     {
@@ -34,10 +32,12 @@ final class HookHandler
             return;
         }
 
+        $entity = EntityScope::resolve($item);
         $audit = false;
         try {
-            $audit = Events::auditing();
-            $redactor = new Redactor();
+            $policy = Policy::load();
+            $audit = $policy->auditing(time());
+            $redactor = new Redactor($policy->disabled);
             $counts = [];
             foreach ($fields as $field) {
                 $raw = $item->input[$field] ?? null;
@@ -54,9 +54,11 @@ final class HookHandler
                     $counts[$rule] = ($counts[$rule] ?? 0) + $quantity;
                 }
             }
-            self::report($type, $audit, $counts);
+            if (isset($result)) {
+                self::report($type, $audit, $counts, $entity);
+            }
         } catch (\Throwable) {
-            self::failure($item, $type, $audit);
+            self::failure($item, $type, $audit, $entity);
         }
     }
 
@@ -65,6 +67,7 @@ final class HookHandler
         if (!is_array($item->input)) {
             return;
         }
+        $entity = EntityScope::resolve($item);
         $audit = false;
         try {
             // Follow Document::prepareInputForAdd/Update, one file per document.
@@ -78,12 +81,13 @@ final class HookHandler
             } else {
                 return;
             }
-            $audit = Events::auditing();
+            $policy = Policy::load();
+            $audit = $policy->auditing(time());
             if (!is_string($name) || $name === '' || basename($name) !== $name || str_contains($name, '\\')) {
                 throw new \RuntimeException();
             }
             if (!in_array(strtolower(pathinfo($name, PATHINFO_EXTENSION)), self::TEXT_EXTENSIONS, true)) {
-                Events::record('Document', 'skipped', ['UNSUPPORTED' => 0]);
+                Events::record('Document', 'skipped', ['UNSUPPORTED' => 0], $entity);
                 return;
             }
             $path = $dir . DIRECTORY_SEPARATOR . $name;
@@ -102,15 +106,15 @@ final class HookHandler
                 if ($size === null) {
                     throw new \RuntimeException();
                 }
-                if ($size > self::MAX_DOCUMENT_BYTES) {
-                    Events::record('Document', 'skipped', ['TOO_LARGE' => 0]);
+                if ($size > ($policy->limit * 1024)) {
+                    Events::record('Document', 'skipped', ['TOO_LARGE' => 0], $entity);
                     return;
                 }
-                $content = stream_get_contents($file, self::MAX_DOCUMENT_BYTES + 1);
+                $content = stream_get_contents($file, ($policy->limit * 1024) + 1);
                 if ($content === false || strlen($content) !== $size || str_contains($content, "\0")) {
                     throw new \RuntimeException();
                 }
-                $result = (new Redactor())->scanAndRedact($content);
+                $result = (new Redactor($policy->disabled))->scanAndRedact($content);
                 if (!$audit && $result->hasMatches()) {
                     $length = strlen($result->content);
                     if (!rewind($file) || fwrite($file, $result->content) !== $length
@@ -121,18 +125,19 @@ final class HookHandler
             } finally {
                 fclose($file);
             }
-            self::report('Document', $audit, $result->matches);
+            self::report('Document', $audit, $result->matches, $entity);
         } catch (\Throwable) {
-            self::failure($item, 'Document', $audit);
+            self::failure($item, 'Document', $audit, $entity);
         }
     }
 
-    private static function report(string $type, bool $audit, array $counts): void
+    private static function report(string $type, bool $audit, array $counts, ?int $entity): void
     {
+        Events::scanned($entity);
         if (!$counts) {
             return;
         }
-        Events::record($type, $audit ? 'audit' : 'masked', $counts);
+        Events::record($type, $audit ? 'audit' : 'masked', $counts, $entity);
         if (!$audit && !isCommandLine()) {
             Session::addMessageAfterRedirect(sprintf(
                 array_sum($counts) === 1
@@ -143,12 +148,12 @@ final class HookHandler
         }
     }
 
-    private static function failure(CommonDBTM $item, string $type, bool $audit): void
+    private static function failure(CommonDBTM $item, string $type, bool $audit, ?int $entity): void
     {
         if (!$audit) {
             $item->input = false;
         }
-        Events::record($type, $audit ? 'error' : 'blocked', ['SCAN_ERROR' => 0]);
+        Events::record($type, $audit ? 'error' : 'blocked', ['SCAN_ERROR' => 0], $entity);
         Toolbox::logInFile('php-errors', "[SecretGuard] Scan failed.\n");
         if (!$audit && !isCommandLine()) {
             Session::addMessageAfterRedirect('SecretGuard · Análise falhou. Gravação bloqueada.', false, ERROR);

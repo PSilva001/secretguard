@@ -5,6 +5,42 @@ declare(strict_types=1);
 function plugin_secretguard_install(): bool
 {
     global $DB;
+    if (!plugin_secretguard_install_events()) {
+        return false;
+    }
+    $charset = DBConnection::getDefaultCharset();
+    $collation = DBConnection::getDefaultCollation();
+    if (!$DB->doQuery("CREATE TABLE IF NOT EXISTS `glpi_plugin_secretguard_daily` (
+        `id` int unsigned NOT NULL,
+        `operations` bigint unsigned NOT NULL DEFAULT 0,
+        PRIMARY KEY (`id`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=$charset COLLATE=$collation")) {
+        return false;
+    }
+    if (!$DB->fieldExists('glpi_plugin_secretguard_events', 'entities_id', false)
+        && !$DB->doQuery("ALTER TABLE glpi_plugin_secretguard_events
+            ADD entities_id int unsigned NULL DEFAULT NULL,
+            ADD INDEX entity_time (entities_id, created_at)")) {
+        return false;
+    }
+    if (!$DB->doQuery("CREATE TABLE IF NOT EXISTS glpi_plugin_secretguard_scopes (
+        id int unsigned NOT NULL AUTO_INCREMENT,
+        entities_id int unsigned NOT NULL,
+        utc_day int unsigned NOT NULL,
+        operations bigint unsigned NOT NULL DEFAULT 0,
+        PRIMARY KEY (id), UNIQUE KEY entity_day (entities_id, utc_day), KEY utc_day (utc_day)
+    ) ENGINE=InnoDB DEFAULT CHARSET=$charset COLLATE=$collation")) {
+        return false;
+    }
+    $class = GlpiPlugin\Secretguard\Maintenance::class;
+    $name = 'SecretguardRetention';
+    return (new CronTask())->getFromDBbyName($class, $name)
+        || (bool) CronTask::register($class, $name, 3600);
+}
+
+function plugin_secretguard_install_events(): bool
+{
+    global $DB;
     $table = 'glpi_plugin_secretguard_events';
     if ($DB->tableExists($table, false)) {
         $type = $DB->getField($table, 'created_at', false)['Type'] ?? null;
@@ -50,6 +86,9 @@ function plugin_secretguard_install(): bool
 function plugin_secretguard_uninstall(): bool
 {
     global $DB;
-    Config::deleteConfigurationValues('plugin:secretguard', ['mode']);
+    ProfileRight::deleteProfileRights(['plugin_secretguard_view', 'plugin_secretguard_export']);
+    $DB->doQuery('DROP TABLE IF EXISTS glpi_plugin_secretguard_scopes');
+    Config::deleteConfigurationValues('plugin:secretguard', ['mode', 'disabled', 'limit_kib', 'keep_days']);
+    $DB->doQuery('DROP TABLE IF EXISTS glpi_plugin_secretguard_daily');
     return (bool) $DB->doQuery('DROP TABLE IF EXISTS `glpi_plugin_secretguard_events`');
 }

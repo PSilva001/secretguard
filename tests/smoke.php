@@ -35,7 +35,13 @@ namespace Symfony\Component\Console\Output {
 }
 
 namespace {
+if (!function_exists('__')) {
+    function __(string $str, string $domain = 'glpi'): string { return $str; }
+}
+
     use GlpiPlugin\Secretguard\Console\ScanCommand;
+    use GlpiPlugin\Secretguard\Access;
+    use GlpiPlugin\Secretguard\EntityScope;
     use GlpiPlugin\Secretguard\Events;
     use GlpiPlugin\Secretguard\HookHandler;
     use Symfony\Component\Console\Input\InputInterface;
@@ -64,8 +70,14 @@ namespace {
     {
         public static array $values = [];
         public static function getConfigurationValues(...$args): array { return self::$values; }
-        public static function setConfigurationValues($context, $values): void { self::$values = $values; }
+        public static function setConfigurationValues($context, $values): void { self::$values = $values + self::$values; }
         public static function deleteConfigurationValues(...$args): void { self::$values = []; }
+    }
+    class CronTask
+    {
+        public function getFromDBbyName(...$args): bool { return false; }
+        public static function register(...$args): bool { return true; }
+        public function addVolume($n): void {}
     }
     class DBConnection
     {
@@ -76,10 +88,12 @@ namespace {
     class DBmysql
     {
         public array $events = [];
+        public function fieldExists(...$args): bool { return false; }
         public function tableExists(...$args): bool { return false; }
         public array $ddl = [];
         public bool $incomplete = false;
         public function doQuery($sql): bool { $this->ddl[] = $sql; return true; }
+        public function affectedRows(): int { return 1; }
         public function insert($table, $data): bool
         {
             check($table === Events::TABLE, 'unexpected table');
@@ -88,9 +102,26 @@ namespace {
         }
         public function request($query): Generator
         {
+            if ($query['FROM'] === 'glpi_plugin_secretguard_daily') {
+                yield ['operations' => 17];
+                return;
+            }
+            if ($query['FROM'] === 'glpi_profiles') {
+                yield ['id' => 3, 'name' => 'Lab'];
+                return;
+            }
+            if ($query['FROM'] === 'glpi_tickets' && isset($query['WHERE']['id'])) {
+                yield ['entities_id' => 9];
+                return;
+            }
+            if ($query['FROM'] === 'glpi_documenttypes') {
+                yield ['ext' => 'TXT'];
+                yield ['ext' => 'pdf'];
+                return;
+            }
             if ($query['FROM'] === Events::TABLE) {
                 if (isset($query['GROUP'])) {
-                    yield ['rule_name' => 'PASSWORD_ASSIGNMENT', 'outcome' => 'audit', 'hits' => 42, 'records' => 1];
+                    yield ['utc_day' => intdiv(time(),86400), 'rule_name' => 'PASSWORD_ASSIGNMENT', 'outcome' => 'audit', 'hits' => 42, 'records' => 1];
                 } else {
                     yield from $this->events;
                 }
@@ -113,9 +144,24 @@ namespace {
             }
         }
     }
+    const READ = 1;
+    $_SESSION['glpiactiveprofile']['id'] = 1;
+    class ProfileRight
+    {
+        public static array $rights = [];
+        public static function getProfileRights(...$args): array { return self::$rights; }
+        public static function deleteProfileRights(...$args): bool { return true; }
+        public static function updateProfileRights($id, $rights): void { self::$rights = $rights; }
+    }
     class Session
     {
+        public static array $ids = [0];
+        public static function getLoginUserID(): int { return 1; }
+        public static function checkLoginUser(): void {}
+        public static function getActiveEntities(): array { return self::$ids; }
         public static bool $all = true;
+        public static bool $allowed = true;
+        public static function haveRight($module, $right): bool { return self::$allowed && in_array($module, ['config', 'profile'], true) && $right === UPDATE; }
         public static function checkRight($module, $right): void { check($module === 'config' && $right === UPDATE, 'permission'); }
         public static function canViewAllEntities(): bool { return self::$all; }
         public static function getNewCSRFToken(): string { return 'token'; }
@@ -135,6 +181,16 @@ namespace {
     $CFG_GLPI = ['root_doc' => ''];
     $DB = new DBmysql();
     plugin_init_secretguard();
+    $css = $PLUGIN_HOOKS['add_css']['secretguard'];
+    check(is_file(dirname(__DIR__) . '/public/' . $css), 'GLPI 11 public CSS route');
+    $menuHook = $PLUGIN_HOOKS['redefine_menus']['secretguard'];
+    check(isset($menuHook([])['secretguard']['content']['history']), 'history menu');
+    Session::$allowed = false;
+    check($menuHook([]) === [], 'unauthorized menu');
+    Session::$allowed = true;
+    Session::$all = false;
+    check($menuHook([]) === [], 'restricted menu');
+    Session::$all = true;
     check(plugin_secretguard_install(), 'install');
     check(is_callable($PLUGIN_HOOKS['pre_item_update']['secretguard']['Document']), 'update hook');
     $dir = sys_get_temp_dir() . '/secretguard-' . bin2hex(random_bytes(6));
@@ -161,7 +217,7 @@ namespace {
         $page = dirname(__DIR__) . '/front/dashboard.php';
         $_SERVER['REQUEST_METHOD'] = 'POST';
         foreach ([false, true] as $ack) {
-            $_POST = ['mode' => 'audit', 'ack' => $ack ? '1' : '0'];
+            $_POST = ['mode' => 'audit', 'duration' => '900', 'ack' => $ack ? '1' : '0'];
             try { require $page; } catch (LogicException $e) { check($e->getMessage() === 'redirect', 'POST redirect'); }
             check(Events::auditing() === $ack, 'audit acknowledgement');
         }
@@ -178,7 +234,74 @@ namespace {
         ob_start();
         require $page;
         $html = ob_get_clean();
-        check(str_contains($html, '>42<') && str_contains($html, 'Auditoria ativa') && !str_contains($html, 'FakeValue'), 'dashboard');
+        check(str_contains($html, '>42<') && str_contains($html, 'Audit active') && !str_contains($html, 'FakeValue'), 'dashboard');
+        $_GET = ['view' => 'history', 'days' => 'all', 'outcome' => 'audit', 'itemtype' => ['bad']];
+        ob_start();
+        require $page;
+        $list = ob_get_clean();
+        check(str_contains($list, 'Event history') && str_contains($list, 'value="audit" selected'), 'history filters');
+        check(!str_contains($list, 'FakeValue') && !str_contains($list, 'bad'), 'history privacy');
+        $_GET = ['view' => 'policy'];
+        ob_start();
+        require $page;
+        $settings = ob_get_clean();
+        check(str_contains($settings, 'Allowed and supported (1)') && str_contains($settings, 'pdf'), 'coverage');
+        Config::$values = ['mode' => 'audit:' . (time() - 1)];
+        $item = new CommonDBTM(['content' => $raw]);
+        HookHandler::handlePreWrite($item);
+        check(!str_contains($item->input['content'], 'FakeValue'), 'expired audit protects');
+        $writes = count($DB->ddl);
+        HookHandler::handlePreWrite(new CommonDBTM(['content' => 'clean']));
+        HookHandler::handlePreWrite(new CommonDBTM(['status' => 1]));
+        check(count($DB->ddl) === $writes + 1, 'one clean scan');
+        check(GlpiPlugin\Secretguard\Maintenance::cronSecretguardRetention(new CronTask()) === 0
+            && count($DB->ddl) === $writes + 1, 'retention off');
+        Config::$values = ['keep_days' => '30', 'disabled' => 'PASSWORD_ASSIGNMENT'];
+        check(GlpiPlugin\Secretguard\Maintenance::cronSecretguardRetention(new CronTask()) === 1
+            && count($DB->ddl) === $writes + 4, 'bounded retention');
+        $DB->events[] = ['id' => 999, 'itemtype' => '=FakeValue', 'rule_name' => 'sample.txt',
+            'outcome' => '+FakeValue', 'quantity' => 0, 'event_epoch' => time()];
+        $stream = fopen('php://temp', 'w+b');
+        GlpiPlugin\Secretguard\HistoryCsv::write($stream, ['FROM' => Events::TABLE]);
+        rewind($stream);
+        $exported = stream_get_contents($stream);
+        fclose($stream);
+        check(!preg_match('/FakeValue|sample.txt/', $exported) && str_contains($exported, 'OTHER;OTHER')
+            && str_contains($exported, 'PASSWORD_ASSIGNMENT'), 'CSV metadata allowlist');
+        check(EntityScope::resolve(new CommonDBTM(['entities_id' => '0'])) === 0, 'root entity');
+        check(EntityScope::resolve(new CommonDBTM([])) === null, 'unresolved entity');
+        check(EntityScope::resolve(new CommonDBTM(['entities_id' => 'abc'])) === null, 'invalid entity');
+        $follow = new class(['itemtype' => 'Ticket', 'items_id' => 12, 'entities_id' => 0]) extends CommonDBTM {
+            public function getType(): string { return 'ITILFollowup'; }
+        };
+        check(EntityScope::resolve($follow) === 9, 'parent attribution');
+        check(Access::current()->save(['profile_id' => '3', 'level' => '1']), 'profile save');
+        Session::$all = Session::$allowed = false;
+        $_SESSION['glpiactiveprofile']['id'] = 3;
+        Session::$ids = [0, '7'];
+        $reader = Access::current();
+        check(!$reader->admin && !$reader->export && !$reader->profiles(), 'reader cannot administer');
+        check(!$reader->save(['profile_id' => '3', 'level' => '2']), 'no self promotion');
+        check($reader->restrict([]) === [['entities_id' => [0,7]]], 'session restriction');
+        check(!isset($menuHook([])['secretguard']['content']['policy']), 'reader menu');
+        foreach ([['GET', ['view' => 'policy']], ['GET', ['view' => 'history', 'export' => 'csv']], ['POST', []]] as [$method, $args]) {
+            $_GET = $args;
+            $_SERVER['REQUEST_METHOD'] = $method;
+            try {
+                require $page;
+                check(false, 'reader endpoint accepted');
+            } catch (LogicException $e) {
+                check($e->getMessage() === 'denied', 'reader denied');
+            }
+        }
+        ProfileRight::$rights[Access::CSV] = READ;
+        check(Access::current()->export && !Access::current()->admin, 'CSV permission');
+        Session::$ids = [];
+        check(Access::current() === null, 'empty scope');
+        ProfileRight::$rights = [];
+        Session::$ids = [7];
+        check(Access::current() === null, 'revocation');
+        Session::$all = Session::$allowed = true;
         $beforeDb = serialize([$DB->events, $DB->ddl, Config::$values]);
         $scan = new ReflectionMethod(ScanCommand::class, 'execute');
         $out = new OutputInterface();

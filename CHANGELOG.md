@@ -1,5 +1,13 @@
 # SecretGuard changes
 
+## 0.4.0
+
+- **Security dashboard & sidebar:** dedicated SecretGuard menu with Overview, Policies, and History views, clickable KPI cards, daily UTC trend, rule distribution, and filtered event pagination.
+- **Policies & timed audit:** per-rule toggles, configurable attachment size limits (512 KiB, 1 MiB, 2 MiB), attachment extension coverage diagnostics, and timed audit mode (15m, 1h, 24h, 7d) with automatic fallback to protection.
+- **Retention & CSV export:** optional `SecretguardRetention` scheduled task for metadata pruning and UTF-8 semicolon CSV export across all matching pages.
+- **Profile permissions & multi-entity isolation:** native GLPI profile rights (`plugin_secretguard_view`, `plugin_secretguard_export`) and per-entity scoping for delegated dashboards, counters, history, and CSV exports.
+- **Internationalization:** English base UI strings with compiled `pt_PT` gettext translations.
+
 ## 0.3.1 Beta
 
 - Install event timestamps using TIMESTAMP DEFAULT CURRENT_TIMESTAMP. Convert the 0.3.0 UTC column only once and restore the connection time zone. The dashboard renders event times in UTC.

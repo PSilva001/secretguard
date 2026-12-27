@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use GlpiPlugin\Secretguard\HookHandler;
 
-define('PLUGIN_SECRETGUARD_VERSION', '0.3.1');
+define('PLUGIN_SECRETGUARD_VERSION', '0.4.0');
 define('PLUGIN_SECRETGUARD_MIN_GLPI', '11.0.0');
 define('PLUGIN_SECRETGUARD_MAX_GLPI', '11.99.99');
 
@@ -28,6 +28,8 @@ function plugin_init_secretguard(): void
     $PLUGIN_HOOKS['pre_item_add']['secretguard']['Document'] = [HookHandler::class, 'handleDocument'];
     $PLUGIN_HOOKS['pre_item_update']['secretguard']['Document'] = [HookHandler::class, 'handleDocument'];
     $PLUGIN_HOOKS['config_page']['secretguard'] = 'front/dashboard.php';
+    $PLUGIN_HOOKS['redefine_menus']['secretguard'] = 'plugin_secretguard_menu';
+    $PLUGIN_HOOKS['add_css']['secretguard'] = 'css/dashboard.css';
 }
 
 function plugin_version_secretguard(): array
@@ -58,4 +60,27 @@ function plugin_secretguard_check_prerequisites(): bool
 function plugin_secretguard_check_config(): bool
 {
     return true;
+}
+
+function plugin_secretguard_menu(array $menu): array
+{
+    $access = GlpiPlugin\Secretguard\Access::current();
+    if (!$access) {
+        return $menu;
+    }
+    $path = '/plugins/secretguard/front/dashboard.php';
+    $menu['secretguard'] = [
+        'title' => 'SecretGuard',
+        'icon' => 'ti ti-shield-lock',
+        'default' => $path,
+        'content' => [
+            'overview' => ['title' => __('Overview', 'secretguard'), 'page' => $path, 'icon' => 'ti ti-layout-dashboard'],
+            'policy' => ['title' => __('Policies', 'secretguard'), 'page' => $path . '?view=policy', 'icon' => 'ti ti-adjustments'],
+            'history' => ['title' => __('History', 'secretguard'), 'page' => $path . '?view=history', 'icon' => 'ti ti-history'],
+        ],
+    ];
+    if (!$access->admin) {
+        unset($menu['secretguard']['content']['policy']);
+    }
+    return $menu;
 }
